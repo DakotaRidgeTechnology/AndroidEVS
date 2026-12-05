@@ -10,8 +10,16 @@ import android.content.IntentFilter
 import android.provider.Settings
 import android.util.Log
 
-/** Device-admin receiver; made device owner once per box by tools/provision-tv.sh. */
-class EvsDeviceAdmin : DeviceAdminReceiver()
+/**
+ * Device-admin receiver; made device owner once per box by tools/provision-tv.sh.
+ * Applies the kiosk policies the moment ownership is granted: the app process is often
+ * started *before* that (to deliver this broadcast), so start-up alone can miss it.
+ */
+class EvsDeviceAdmin : DeviceAdminReceiver() {
+    override fun onEnabled(context: Context, intent: Intent) {
+        Kiosk.apply(context)
+    }
+}
 
 /**
  * Policies applied at every start when the player is device owner. Each is re-applied
@@ -56,6 +64,11 @@ object Kiosk {
         }
         step("network time on") { dpm.setGlobalSetting(admin, Settings.Global.AUTO_TIME, "1") }
         step("no lock screen") { dpm.setKeyguardDisabled(admin, true) }
+        // Read back what the system now resolves HOME to, rather than trusting the call.
+        val home = context.packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName
+        done += "HOME resolves to $home"
         Log.i(TAG, done.joinToString())
         return done
     }

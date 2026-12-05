@@ -43,7 +43,14 @@ fi
 a() { "$ADB" -s "$TARGET" "$@"; }
 sh() { a shell "$@" | tr -d '\r'; }
 say() { printf '\n== %s\n' "$*"; }
-do_() { if [ "$DRY" = 1 ]; then echo "   would: $*"; else "$@"; fi; }
+# "| has X": true if the input contains X. Reads all input first: "| grep -q" stops
+# early, and with pipefail the writer's SIGPIPE turns a match into a failure.
+has() { local out; out="$(cat)"; [[ "$out" == *"$1"* ]]; }
+do_() { if [ "$DRY" = 1 ]; then echo "   would run: ${*:3}" >&2; else "$@"; fi; }
+# adb shell joins its arguments into one command line for the box's shell, so values
+# with spaces (box names) must be quoted for that shell.
+q() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
+VERB=""; [ "$DRY" = 1 ] && VERB="would be "
 
 a wait-for-device
 MODEL="$(sh getprop ro.product.model)"; SDK="$(sh getprop ro.build.version.sdk)"
@@ -67,7 +74,7 @@ do_ a shell cmd package compile -m speed -f "$PKG" >/dev/null && echo "   compil
 
 say "Kiosk (device owner)"
 if [ "$OWNER" = 1 ]; then
-  if sh dpm list-owners 2>/dev/null | grep -q "$PKG"; then
+  if sh dpm list-owners 2>/dev/null | has "$PKG"; then
     echo "   already device owner"
   elif [ "$DRY" = 1 ]; then
     echo "   would: dpm set-device-owner $ADMIN"
@@ -81,10 +88,19 @@ MSG
   fi
 fi
 
+say "Home screen"
+if [ "$OWNER" = 1 ]; then
+  if sh cmd role get-role-holders --user 0 android.app.role.HOME | has "$PKG"; then
+    echo "   player already holds the HOME role"
+  else
+    do_ a shell cmd role add-role-holder --user 0 android.app.role.HOME "$PKG" && echo "   player ${VERB}set as home screen"
+  fi
+fi
+
 say "Settings: always on, no screensaver, fast"
 put() { # namespace key value
   local cur; cur="$(sh settings get "$1" "$2")"
-  if [ "$cur" != "$3" ]; then do_ a shell settings put "$1" "$2" "$3"; echo "   $1 $2: $cur -> $3"; fi
+  if [ "$cur" != "$3" ]; then do_ a shell settings put "$1" "$2" "$(q "$3")"; echo "   $1 $2: $cur -> $3"; fi
 }
 put global stay_on_while_plugged_in 7
 put system screen_off_timeout 2147483647
@@ -100,10 +116,10 @@ put global verifier_verify_adb_installs 0
 put global auto_time 1
 if [ -n "$NAME" ]; then
   put global device_name "$NAME"
-  do_ a shell cmd bluetooth_manager set-name "$NAME" >/dev/null 2>&1 || true
+  do_ a shell cmd bluetooth_manager set-name "$(q "$NAME")" >/dev/null 2>&1 || true
 fi
 if [ "$KEEP_WIFI" = 0 ]; then
-  if [ "$(sh settings get global wifi_on)" != 0 ]; then do_ a shell cmd wifi set-wifi-enabled disabled >/dev/null; echo "   Wi-Fi off (Ethernet only)"; fi
+  if [ "$(sh settings get global wifi_on)" != 0 ]; then do_ a shell cmd wifi set-wifi-enabled disabled >/dev/null; echo "   Wi-Fi ${VERB}off (Ethernet only)"; fi
 fi
 
 say "De-bloat"
@@ -112,7 +128,7 @@ KEEP="$(strip "$HERE/debloat/keep.txt")"
 ENABLED="$(sh pm list packages -e | sed 's/^package://')"
 DISABLED_NOW="$(sh pm list packages -d | sed 's/^package://')"
 HOME_OK=0
-if sh cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -q "$PKG"; then HOME_OK=1; fi
+if sh cmd role get-role-holders --user 0 android.app.role.HOME | has "$PKG"; then HOME_OK=1; fi
 count=0
 for p in $(strip "$HERE/debloat/disable.txt"); do
   if grep -qx "$p" <<<"$KEEP"; then echo "   skip $p (on keep list)"; continue; fi
@@ -122,9 +138,9 @@ for p in $(strip "$HERE/debloat/disable.txt"); do
   if [[ "$p" == *launcher* && "$HOME_OK" = 0 && "$DRY" = 0 ]]; then
     echo "   keeping $p: player is not the home screen yet (re-run after a reboot)"; continue
   fi
-  do_ a shell pm disable-user --user 0 "$p" >/dev/null && echo "   disabled $p" && count=$((count+1))
+  do_ a shell pm disable-user --user 0 "$p" >/dev/null && echo "   ${VERB}disabled $p" && count=$((count+1))
 done
-echo "   $count package(s) disabled this run"
+echo "   $count package(s) ${VERB}disabled this run"
 
 if [ -n "$HUB" ]; then
   say "Hub address"
@@ -139,12 +155,12 @@ fail=0
 check() { if eval "$2"; then echo "   ok   $1"; else echo "   FAIL $1"; fail=1; fi; }
 if [ "$DRY" = 0 ]; then
   sleep 3
-  check "player installed" "sh pm path $PKG | grep -q apk"
-  [ "$OWNER" = 1 ] && check "player is device owner" "sh dpm list-owners | grep -q $PKG"
-  [ "$OWNER" = 1 ] && check "player is the home screen" "sh cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -q $PKG"
-  check "Chromecast built-in present and enabled" "sh pm list packages -e | grep -q com.google.android.apps.mediashell"
+  check "player installed" "sh pm path $PKG | has apk"
+  [ "$OWNER" = 1 ] && check "player is device owner" "sh dpm list-owners | has $PKG"
+  [ "$OWNER" = 1 ] && check "player holds the HOME role" "sh cmd role get-role-holders --user 0 android.app.role.HOME | has $PKG"
+  check "Chromecast built-in present and enabled" "sh pm list packages -e | has package:com.google.android.apps.mediashell"
   check "screensaver off" "[ \"\$(sh settings get secure screensaver_enabled)\" = 0 ]"
-  check "player in front" "sh dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -q $PKG"
+  check "player in front" "sh dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | has $PKG"
 fi
 
 {

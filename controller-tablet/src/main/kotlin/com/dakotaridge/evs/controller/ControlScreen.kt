@@ -1,5 +1,7 @@
 package com.dakotaridge.evs.controller
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -20,7 +22,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -76,7 +80,9 @@ fun ControlScreen(vm: ControllerViewModel, input: MutableState<String>) {
                 Text(
                     if (connected) "  Hub connected" else "  Looking for hub at ${vm.hubLocator.url()}",
                     style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
                 )
+                HubAddressButton(vm)
             }
             Spacer(Modifier.height(12.dp))
 
@@ -108,6 +114,8 @@ fun ControlScreen(vm: ControllerViewModel, input: MutableState<String>) {
                 }
                 if (selected.isNotEmpty()) OutlinedButton(onClick = { selected = emptySet() }) { Text("Clear") }
             }
+            Spacer(Modifier.height(8.dp))
+            StandbyRow(vm)
             Spacer(Modifier.height(12.dp))
             HorizontalDivider()
 
@@ -193,4 +201,45 @@ private fun describe(source: MediaSource): String = when (source) {
     is MediaSource.StreamUrl -> "Video: ${source.title}"
     is MediaSource.YouTube -> "YouTube: ${source.videoId}"
     is MediaSource.WebPage -> "Web page: ${source.title}"
+}
+
+/** The company logo/video shown on every TV when nothing is playing. */
+@Composable
+private fun StandbyRow(vm: ControllerViewModel) {
+    val standby by vm.standby.collectAsStateWithLifecycle()
+    val uploading by vm.uploading.collectAsStateWithLifecycle()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::uploadStandby) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Standby screen:", style = MaterialTheme.typography.titleSmall)
+        Text(
+            when {
+                uploading -> "Uploading…"
+                standby == null -> "Default"
+                else -> "${standby!!.fileName} (${standby!!.kind.name.lowercase()}, ${"%.1f".format(standby!!.sizeBytes / 1_048_576.0)} MB)"
+            },
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedButton(enabled = !uploading, onClick = { pick.launch(arrayOf("image/*", "video/*")) }) { Text("Upload logo or video…") }
+        if (standby != null) OutlinedButton(enabled = !uploading, onClick = { vm.resetStandby() }) { Text("Reset to default") }
+    }
+}
+
+/** Set the hub address by hand when it can't be found automatically. */
+@Composable
+private fun HubAddressButton(vm: ControllerViewModel) {
+    var open by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    TextButton(onClick = { text = vm.hubLocator.url(); open = true }) { Text("Hub address…") }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Hub address") },
+        text = {
+            Column {
+                Text("Normally found automatically. Enter it only if the hub isn't found, e.g. ws://192.168.1.10:8080/ws")
+                OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.hubLocator.setManual(text.trim()); open = false }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { vm.hubLocator.setManual(null); open = false }) { Text("Find automatically") } },
+    )
 }

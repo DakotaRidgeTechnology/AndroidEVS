@@ -16,9 +16,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FleetTest {
+    /** Records what a peer is sent, apart from the standby screen announced on connect. */
     private class Inbox : Peer {
         val got = mutableListOf<Message>()
-        override fun send(message: Message) { got += message }
+        val standby = mutableListOf<Message.Standby>()
+        override fun send(message: Message) { if (message is Message.Standby) standby += message else got += message }
     }
 
     private var now = 100_000L
@@ -92,5 +94,18 @@ class FleetTest {
         val last = assertIs<Message.Fleet>(tablet.got.last())
         assertEquals(9, last.tvs.size)
         assertEquals(Zone.CONFERENCE_ROOM, last.tvs.first().zone)
+    }
+
+    @Test
+    fun standbyIsAnnouncedOnConnectAndOnChange() {
+        val f = fleet()
+        val tvs = installed(f)
+        assertTrue(tvs.values.all { it.standby.single().info == null })
+        val logo = com.dakotaridge.evs.protocol.StandbyInfo("abc", com.dakotaridge.evs.protocol.StandbyInfo.Kind.IMAGE, "image/png", 10, "logo.png")
+        f.standby = logo
+        assertTrue(tvs.values.all { it.standby.last().info == logo })
+        val late = Inbox()
+        f.tvConnected(TvHello("tv10", "sim", "1"), late)
+        assertEquals(logo, late.standby.single().info)
     }
 }

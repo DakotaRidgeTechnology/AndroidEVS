@@ -57,6 +57,11 @@ sealed interface Message {
     @Serializable @SerialName("fleet")
     data class Fleet(val tvs: List<TvStatus>) : Message
 
+    // ---- hub -> TVs and controllers ----
+    /** The current standby screen; null means the built-in default. Sent on connect and on change. */
+    @Serializable @SerialName("standby")
+    data class Standby(val info: StandbyInfo?) : Message
+
     // ---- either direction ----
     @Serializable @SerialName("clock_ping")
     data class ClockPing(val clientSentMs: Long) : Message

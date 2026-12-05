@@ -28,6 +28,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readShare(intent: Intent?) {
+        // Installer shortcut: adb shell am start -n <pkg>/.MainActivity --es hub ws://10.0.0.5:8080/ws
+        intent?.getStringExtra("hub")?.let { vm.hubLocator.setManual(it) }
         if (intent?.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT)?.let { shared.value = it }
     }
 }

@@ -37,8 +37,9 @@ class PlaybackEngine(
     private val hub: HubConnection,
     private val hubLocator: HubLocator,
     private val scope: CoroutineScope, // must run on the main thread: ExoPlayer requires it
-    private val corrector: DriftCorrector = DriftCorrector(),
+    private val newCorrector: () -> DriftCorrector = { DriftCorrector() },
 ) {
+    private var corrector = newCorrector()
     private val _screen = MutableStateFlow<Screen>(Screen.Idle)
     val screen: StateFlow<Screen> = _screen
 
@@ -82,6 +83,7 @@ class PlaybackEngine(
     private fun playVideo(url: String, cmd: Message.Play) {
         val sched = SyncSchedule(cmd.startAtHubMs, cmd.startPositionMs, cmd.loop)
         schedule = sched
+        corrector = newCorrector() // fresh seek learning per schedule
         player.setMediaItem(MediaItem.fromUri(url))
         player.repeatMode = if (cmd.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         player.playbackParameters = PlaybackParameters.DEFAULT
@@ -119,7 +121,8 @@ class PlaybackEngine(
         val s = schedule ?: return
         if (!player.isPlaying) return
         val duration = player.duration.takeIf { it > 0 }
-        when (val c = corrector.correct(s, hub.clock.hubNow(hub.now()), player.currentPosition, duration)) {
+        val now = hub.now()
+        when (val c = corrector.correct(s, hub.clock.hubNow(now), player.currentPosition, duration, now)) {
             is Correction.Seek -> { player.seekTo(c.positionMs); player.playbackParameters = PlaybackParameters.DEFAULT }
             is Correction.Speed -> if (player.playbackParameters.speed != c.speed) player.playbackParameters = PlaybackParameters(c.speed)
             Correction.None -> Unit

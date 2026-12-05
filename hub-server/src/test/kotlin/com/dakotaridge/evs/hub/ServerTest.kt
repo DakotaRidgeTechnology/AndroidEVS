@@ -46,6 +46,7 @@ class ServerTest {
         val tvJob = launch {
             client.webSocket("/ws") {
                 say(Message.TvConnect(TvHello("tv1", "onn 4K Pro", "1")))
+                assertIs<Message.Standby>(next()) // current standby screen, sent on connect
                 say(Message.ClockPing(42))
                 assertIs<Message.ClockPong>(next()).also { assertEquals(42, it.clientSentMs) }
                 tvReady.complete(Unit)
@@ -57,6 +58,7 @@ class ServerTest {
         client.webSocket("/ws") {
             say(Message.ControllerConnect("tablet"))
             assertEquals(1, assertIs<Message.Fleet>(next()).tvs.size)
+            assertIs<Message.Standby>(next())
             say(Message.AssignTv("tv1", "Perimeter 1", Zone.PERIMETER))
             assertEquals(Zone.PERIMETER, assertIs<Message.Fleet>(next()).tvs.single().zone)
             say(Message.SendContent(Target.InZone(Zone.PERIMETER), MediaSource.HubFile("reel.mp4")))

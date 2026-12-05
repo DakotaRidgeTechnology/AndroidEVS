@@ -5,7 +5,16 @@ import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.TvStatus
 import com.dakotaridge.evs.protocol.decodeMessage
 import com.dakotaridge.evs.protocol.encode
+import com.dakotaridge.evs.protocol.StandbyInfo
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.response.header
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondFile
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.put
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.http.content.staticFiles
@@ -27,7 +36,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 
-fun Application.hubModule(fleet: Fleet, mediaDir: File) {
+fun Application.hubModule(fleet: Fleet, mediaDir: File, standby: StandbyStore = StandbyStore(File(mediaDir, ".standby"))) {
+    fleet.standby = standby.current
     install(WebSockets) {
         pingPeriod = 15.seconds
         timeout = 30.seconds
@@ -46,6 +56,31 @@ fun Application.hubModule(fleet: Fleet, mediaDir: File) {
             )
         }
         staticFiles("/media", mediaDir)
+
+        // Company standby screen. Upload: PUT the raw file with its Content-Type, and the
+        // original file name in X-File-Name. Served at a versioned path for caching.
+        put("/api/standby") {
+            val type = call.request.headers[HttpHeaders.ContentType] ?: ""
+            val name = call.request.headers["X-File-Name"] ?: "standby"
+            try {
+                val info = standby.save(type, name, call.receiveChannel())
+                fleet.standby = info
+                call.respondText(EvsJson.encodeToString(StandbyInfo.serializer(), info), ContentType.Application.Json)
+            } catch (e: StandbyStore.Rejected) {
+                call.respondText(e.message ?: "rejected", status = HttpStatusCode.BadRequest)
+            }
+        }
+        delete("/api/standby") {
+            standby.clear()
+            fleet.standby = null
+            call.respond(HttpStatusCode.NoContent)
+        }
+        get("/standby/{version}") {
+            val info = standby.current?.takeIf { it.version == call.parameters["version"] }
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+            call.response.header(HttpHeaders.CacheControl, "public, max-age=31536000, immutable")
+            call.respondFile(standby.fileFor(info))
+        }
         webSocket("/ws") { handleSession(fleet) }
     }
 }

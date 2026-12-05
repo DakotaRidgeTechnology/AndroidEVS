@@ -78,3 +78,28 @@ data class TvStatus(
     val model: String = "",
     val playback: PlaybackState = PlaybackState(),
 )
+
+/** The company standby screen (logo image or looping video) shown when nothing is playing. */
+@Serializable
+data class StandbyInfo(
+    /** Content hash; changes whenever a new file is uploaded. */
+    val version: String,
+    val kind: Kind,
+    val contentType: String,
+    val sizeBytes: Long,
+    val fileName: String,
+) {
+    @Serializable
+    enum class Kind { @SerialName("image") IMAGE, @SerialName("video") VIDEO }
+
+    /** Path on the hub; versioned so caches never serve an old logo. */
+    val path: String get() = "/standby/$version"
+
+    companion object {
+        val allowedTypes = mapOf(
+            "image/png" to Kind.IMAGE, "image/jpeg" to Kind.IMAGE, "image/webp" to Kind.IMAGE,
+            "video/mp4" to Kind.VIDEO, "video/webm" to Kind.VIDEO,
+        )
+        const val MAX_BYTES = 500L * 1024 * 1024
+    }
+}

@@ -3,6 +3,7 @@ package com.dakotaridge.evs.hub
 import com.dakotaridge.evs.protocol.EvsJson
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.PlaybackState
+import com.dakotaridge.evs.protocol.StandbyInfo
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvHello
 import com.dakotaridge.evs.protocol.TvStatus
@@ -43,6 +44,15 @@ class Fleet(
     private class TvEntry(var status: TvStatus, var peer: Peer?, var lastSeen: Long)
 
     private val tvs = LinkedHashMap<String, TvEntry>()
+
+    /** Current standby screen, pushed to every TV and controller on connect and on change. */
+    var standby: StandbyInfo? = null
+        @Synchronized set(value) {
+            field = value
+            val msg = Message.Standby(value)
+            tvs.values.forEach { it.peer?.send(msg) }
+            controllers.forEach { it.send(msg) }
+        }
     private val controllers = LinkedHashSet<Peer>()
     private val assignments = HashMap<String, Assignment>()
     private val assignmentsSerializer = MapSerializer(String.serializer(), Assignment.serializer())
@@ -74,6 +84,7 @@ class Fleet(
             model = hello.model,
         )
         tvs[hello.deviceId] = TvEntry(status, peer, now())
+        peer.send(Message.Standby(standby))
         broadcastFleet()
     }
 
@@ -113,6 +124,7 @@ class Fleet(
     fun controllerConnected(peer: Peer) {
         controllers += peer
         peer.send(Message.Fleet(snapshot()))
+        peer.send(Message.Standby(standby))
     }
 
     @Synchronized

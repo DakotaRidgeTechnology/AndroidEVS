@@ -31,5 +31,6 @@ fun main() {
     }
 
     log.info("EVS hub on port {}, media from {}", port, mediaDir.absolutePath)
-    embeddedServer(Netty, port = port, host = "0.0.0.0") { hubModule(fleet, mediaDir) }.start(wait = true)
+    val standby = StandbyStore(File(dataDir, "standby"))
+    embeddedServer(Netty, port = port, host = "0.0.0.0") { hubModule(fleet, mediaDir, standby) }.start(wait = true)
 }

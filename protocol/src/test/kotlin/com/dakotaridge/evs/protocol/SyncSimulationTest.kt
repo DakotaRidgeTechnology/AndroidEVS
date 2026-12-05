@@ -32,4 +32,27 @@ class SyncSimulationTest {
     @Test fun busyNetwork() = check("5% latency spikes, 3x jitter", sim(spikes = 0.05, net = 3.0).run(twoHours))
 
     @Test fun nonLoopingVideo() = check("non-looping 10 min video", sim().run(10 * 60_000L, mediaDurationMs = 3_600_000, loop = false))
+
+    /**
+     * One box re-buffers for ~2 s after every seek and starts 4 s late (heavy file, busy
+     * network). It must still converge, without a storm of seeks.
+     */
+    @Test fun slowSeekingBox() {
+        val slow = { c: () -> DriftCorrector -> SyncSimulator(
+            newCorrector = c,
+            pingIntervalMs = ClockSync::pingIntervalMs, minClockSamples = ClockSync.READY_SAMPLES,
+            seekLatencyMs = { if (it == 2) 1_500.0..2_500.0 else 100.0..400.0 },
+            bufferMs = { if (it == 2) 6_000.0..6_500.0 else 300.0..1_500.0 },
+        ).run(30 * 60_000L) }
+        // For the record: the first version (no cooldown, no aim-ahead) on the same box.
+        println("slow-seeking box, original corrector: " + slow { DriftCorrector(seekCooldownMs = 0, maxSeekLeadMs = 0) })
+        val r = SyncSimulator(
+            pingIntervalMs = ClockSync::pingIntervalMs, minClockSamples = ClockSync.READY_SAMPLES,
+            seekLatencyMs = { if (it == 2) 1_500.0..2_500.0 else 100.0..400.0 },
+            bufferMs = { if (it == 2) 6_000.0..6_500.0 else 300.0..1_500.0 },
+        ).run(30 * 60_000L)
+        println("slow-seeking box: $r")
+        assertTrue(r.seeks <= 3, "seek storm: ${r.seeks} seeks")
+        assertTrue(r.p95 <= 40.0, "p95 ${r.p95}")
+    }
 }

@@ -15,7 +15,8 @@ class SyncSimulator(
     private val seed: Int = 1,
     private val stepMs: Double = 5.0,
     private val pingIntervalMs: (samples: Int) -> Long,
-    private val corrector: DriftCorrector = DriftCorrector(),
+    /** One corrector per box, as on the real TVs. */
+    private val newCorrector: () -> DriftCorrector = { DriftCorrector() },
     private val correctionPeriodMs: Long = 1_000,
     /** Wait for this many clock samples before honouring a start time. */
     private val minClockSamples: Int = 0,
@@ -26,6 +27,10 @@ class SyncSimulator(
     private val networkScale: Double = 1.0,
     /** Clock steps mid-run (like an NTP correction): (true time, player index, jump ms). */
     private val clockJumps: List<Triple<Long, Int, Long>> = emptyList(),
+    /** Re-buffer time after a seek, per box (a struggling box takes seconds). */
+    private val seekLatencyMs: (box: Int) -> ClosedFloatingPointRange<Double> = { 100.0..400.0 },
+    /** Buffering before first start, per box. */
+    private val bufferMs: (box: Int) -> ClosedFloatingPointRange<Double> = { 300.0..1_500.0 },
 ) {
     data class Result(
         val p50: Double, val p95: Double, val p99: Double, val max: Double,
@@ -42,7 +47,8 @@ class SyncSimulator(
         var offset = rnd.nextLong(-clockOffsetRangeMs, clockOffsetRangeMs + 1).toDouble()
         val ppm = rnd.nextDouble(-ppmRange, ppmRange) * 1e-6
         val clock = ClockSync()
-        val bufferMs = rnd.nextDouble(300.0, 1_500.0)
+        val bufferMs = bufferMs(index).let { rnd.nextDouble(it.start, it.endInclusive) }
+        val corrector = newCorrector()
         val startLatencyMs = rnd.nextDouble(40.0, 250.0)
         fun local(t: Double) = offset + t * (1 + ppm)
 
@@ -121,10 +127,11 @@ class SyncSimulator(
                 if (b.started && now >= b.nextCorrectionLocal) {
                     b.nextCorrectionLocal += correctionPeriodMs
                     if (b.moving(t)) {
-                        when (val c = corrector.correct(schedule, b.clock.hubNow(now.toLong()), b.pos.toLong(), mediaDurationMs)) {
+                        when (val c = b.corrector.correct(schedule, b.clock.hubNow(now.toLong()), b.pos.toLong(), mediaDurationMs, now.toLong())) {
                             is Correction.Seek -> {
                                 b.seeks++; b.pos = c.positionMs.toDouble(); b.speed = 1.0
-                                b.movingFrom = t + rnd.nextDouble(100.0, 400.0) // re-buffer after seek
+                                val lat = seekLatencyMs(b.index)
+                                b.movingFrom = t + rnd.nextDouble(lat.start, lat.endInclusive) // re-buffer after seek
                             }
                             is Correction.Speed -> b.speed = c.speed.toDouble()
                             Correction.None -> Unit
@@ -135,7 +142,7 @@ class SyncSimulator(
             // --- measure ---
             if (t >= nextSample) {
                 nextSample += 100
-                val expected = corrector.expectedPosition(schedule, t.toLong(), mediaDurationMs)
+                val expected = boxes[0].corrector.expectedPosition(schedule, t.toLong(), mediaDurationMs)
                 val errs = boxes.map { b ->
                     var e = b.pos - expected
                     if (loop) e = Math.floorMod(e.toLong() + mediaDurationMs / 2, mediaDurationMs) - mediaDurationMs / 2.0

@@ -12,7 +12,18 @@ import com.dakotaridge.evs.protocol.TvHello
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSockets
+import com.dakotaridge.evs.protocol.StandbyCache
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.isSuccess
+import io.ktor.utils.io.jvm.javaio.copyTo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /** Holds the hub connection and player for the life of the process, not of one activity. */
 class EvsTvApp : Application() {
@@ -22,6 +33,9 @@ class EvsTvApp : Application() {
     lateinit var player: ExoPlayer
     var kioskStatus: List<String> = emptyList()
         private set
+    lateinit var standbyCache: StandbyCache
+    /** The company standby screen, from local storage first so it shows at boot. */
+    val standby = MutableStateFlow<StandbyCache.Cached?>(null)
 
     @SuppressLint("HardwareIds") // a stable per-device id is exactly what we want here
     override fun onCreate() {
@@ -31,8 +45,16 @@ class EvsTvApp : Application() {
         val deviceId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
         hubLocator = HubLocator(this).also { it.startDiscovery() }
+        val http = HttpClient(OkHttp) { install(WebSockets) }
+        standbyCache = StandbyCache(File(filesDir, "standby")) { url, into ->
+            http.prepareGet(url).execute { resp ->
+                check(resp.status.isSuccess()) { "HTTP ${resp.status}" }
+                into.outputStream().use { resp.bodyAsChannel().copyTo(it) }
+            }
+        }
+        standby.value = standbyCache.current()
         hub = HubConnection(
-            client = HttpClient(OkHttp) { install(WebSockets) },
+            client = http,
             url = hubLocator::url,
             hello = { Message.TvConnect(TvHello(deviceId, "${Build.MANUFACTURER} ${Build.MODEL}", version)) },
             scope = scope,
@@ -42,5 +64,12 @@ class EvsTvApp : Application() {
         engine = PlaybackEngine(player, hub, hubLocator, scope)
         hub.start()
         engine.start()
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.Standby>().collect { msg ->
+                standby.value = withContext(Dispatchers.IO) {
+                    standbyCache.sync(msg.info, HubLocator.httpBase(hubLocator.url()))
+                }
+            }
+        }
     }
 }

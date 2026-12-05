@@ -23,6 +23,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.dakotaridge.evs.protocol.StandbyInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -68,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     // When something else takes the screen (most often a guest casting), tell the hub.
     override fun onStart() { super.onStart(); app.engine.externalActivity = null }
+    override fun onResume() { super.onResume(); Kiosk.apply(this) } // idempotent; cheap
     override fun onStop() { super.onStop(); app.engine.externalActivity = "Another app is on screen (e.g. guest casting)" }
 }
 
@@ -79,17 +100,7 @@ private fun TvScreen(app: EvsTvApp) {
         when (val s = screen) {
             Screen.Video -> VideoSurface(app)
             is Screen.Web -> WebSurface(s.url)
-            Screen.Idle -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("EVS Player", color = Color.White, fontSize = 40.sp)
-                Text(
-                    if (connected) "Connected to hub. Waiting for content." else "Looking for the hub at ${app.hubLocator.url()}",
-                    color = Color.Gray, fontSize = 20.sp,
-                )
-                Text(
-                    if (Kiosk.isDeviceOwner(app)) "Kiosk mode on" else "Kiosk mode off (run tools/provision-tv.sh)",
-                    color = Color.DarkGray, fontSize = 14.sp,
-                )
-            }
+            Screen.Idle -> StandbyScreen(app, connected)
         }
     }
 }
@@ -127,5 +138,71 @@ private fun WebSurface(url: String) {
         },
         update = { if (it.url != url) it.loadUrl(url) },
         onRelease = { it.destroy() },
+    )
+}
+
+/** Shown whenever nothing is playing, and right after boot. */
+@Composable
+private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
+    val standby by app.standby.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        when (standby?.info?.kind) {
+            StandbyInfo.Kind.IMAGE -> StandbyImage(standby!!.file)
+            StandbyInfo.Kind.VIDEO -> StandbyVideo(standby!!.file)
+            null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("EVS Player", color = Color.White, fontSize = 40.sp)
+                Text("Upload a standby logo or video from the tablet", color = Color.Gray, fontSize = 20.sp)
+            }
+        }
+        // Installer hints stay small and only show when something needs attention.
+        val hints = buildList {
+            if (!connected) add("Looking for the hub at ${app.hubLocator.url()}")
+            if (!Kiosk.isDeviceOwner(app)) add("Kiosk mode off (run tools/provision-tv.sh)")
+        }
+        if (hints.isNotEmpty()) {
+            Text(
+                hints.joinToString("  ·  "), color = Color.Gray, fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.BottomEnd).background(Color(0x99000000)).padding(8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StandbyImage(file: File) {
+    // Decode off the main thread, scaled down to screen size so a huge logo can't run the box out of memory.
+    val bitmap by produceState<ImageBitmap?>(null, file) {
+        value = withContext(Dispatchers.IO) { decodeForScreen(file)?.asImageBitmap() }
+    }
+    bitmap?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+}
+
+private fun decodeForScreen(file: File, maxW: Int = 1920, maxH: Int = 1080): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= maxW || bounds.outHeight / (sample * 2) >= maxH) sample *= 2
+    return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun StandbyVideo(file: File) {
+    val context = LocalContext.current
+    // A separate, muted, looping player so the main player is untouched and ready for content.
+    val player = remember(file) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            playWhenReady = true
+            prepare()
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { PlayerView(it).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player } },
+        onRelease = { it.player = null },
     )
 }

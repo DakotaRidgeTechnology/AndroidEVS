@@ -1,6 +1,23 @@
 package com.dakotaridge.evs.controller
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.dakotaridge.evs.protocol.StandbyInfo
+import io.ktor.client.request.delete
+import io.ktor.client.request.header
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.isSuccess
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.jvm.javaio.toByteReadChannel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,6 +51,13 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     val fleet: StateFlow<List<TvStatus>> = hub.fleetView(viewModelScope)
 
+    /** The current standby screen as announced by the hub. */
+    val standby: StateFlow<StandbyInfo?> = hub.incoming.filterIsInstance<Message.Standby>()
+        .map { it.info }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _uploading = MutableStateFlow(false)
+    val uploading: StateFlow<Boolean> = _uploading
+
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val errors: SharedFlow<String> = _errors
 
@@ -52,6 +76,48 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app) {
     fun stop(target: Target) = hub.send(Message.Stop(target))
 
     fun assign(tvId: String, name: String, zone: Zone?) = hub.send(Message.AssignTv(tvId, name, zone))
+
+    private fun hubHttp() = HubLocator.httpBase(hubLocator.url())
+
+    /** Stream a picked image/video to the hub as the new standby screen (no full copy in memory). */
+    fun uploadStandby(uri: Uri) {
+        if (_uploading.value) return
+        val resolver = getApplication<Application>().contentResolver
+        viewModelScope.launch {
+            _uploading.value = true
+            try {
+                val type = resolver.getType(uri) ?: "application/octet-stream"
+                if (type !in StandbyInfo.allowedTypes) {
+                    _errors.emit("Choose a PNG, JPEG or WebP image, or an MP4 or WebM video"); return@launch
+                }
+                var name = "standby"; var size: Long? = null
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) { name = c.getString(0) ?: name; size = c.getLong(1).takeIf { it > 0 } }
+                }
+                if ((size ?: 0) > StandbyInfo.MAX_BYTES) { _errors.emit("That file is over ${StandbyInfo.MAX_BYTES / 1024 / 1024} MB"); return@launch }
+                val resp = client.put("${hubHttp()}/api/standby") {
+                    header("X-File-Name", name)
+                    setBody(object : OutgoingContent.ReadChannelContent() {
+                        override val contentType = ContentType.parse(type)
+                        override val contentLength = size
+                        override fun readFrom(): ByteReadChannel =
+                            (resolver.openInputStream(uri) ?: error("can't open file")).toByteReadChannel()
+                    })
+                }
+                if (!resp.status.isSuccess()) _errors.emit("Upload failed: ${resp.bodyAsText()}")
+                else _errors.emit("Standby screen updated on all TVs")
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _errors.emit("Upload failed: ${e.message}")
+            } finally {
+                _uploading.value = false
+            }
+        }
+    }
+
+    fun resetStandby() = viewModelScope.launch {
+        runCatching { client.delete("${hubHttp()}/api/standby") }.onFailure { _errors.emit("Reset failed: ${it.message}") }
+    }
 
     override fun onCleared() {
         hub.stop()
