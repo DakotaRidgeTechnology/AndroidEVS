@@ -61,8 +61,12 @@ Tested here:
   refusing API access (403). `hub-cert.sh` was then run end to end with each provider.
   With GoDaddy refusing, it stops with a pointer to the CNAME fallback.
 
+Confirmed on the real hub (Ubuntu, lego 5.9.0, Cloudflare): staging run, then a real
+Let's Encrypt certificate for connect.example.com. The DNS record was created
+automatically, and the page loads with a padlock on a phone on the LAN.
+
 Not tested here:
-* The real Cloudflare and GoDaddy APIs, and a real Let's Encrypt DNS-01 run. The sandbox blocks downloading lego, and a real run
+* The real GoDaddy API, and a real Let's Encrypt DNS-01 run from this sandbox. The sandbox blocks downloading lego, and a real run
   needs the DNS provider's API token. The first run on the hub should use `--staging`.
 * `tools/install-hub.sh` on a real Ubuntu machine. This sandbox has no systemd. The unit
   files pass `systemd-analyze verify`.
