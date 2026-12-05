@@ -39,8 +39,15 @@ import java.io.File
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
 
-fun Application.hubModule(fleet: Fleet, mediaDir: File, standby: StandbyStore = StandbyStore(File(mediaDir, ".standby"))) {
+fun Application.hubModule(
+    fleet: Fleet,
+    mediaDir: File,
+    standby: StandbyStore = StandbyStore(File(mediaDir, ".standby")),
+    guestPort: Int? = null,
+    publicHost: String? = null,
+) {
     fleet.standby = standby.current
+    guestPort?.let { guestPortGuard(it) }
     install(WebSockets) {
         pingPeriod = 15.seconds
         timeout = 30.seconds
@@ -62,6 +69,7 @@ fun Application.hubModule(fleet: Fleet, mediaDir: File, standby: StandbyStore = 
 
     routing {
         get("/health") { call.respondText("ok") }
+        get("/") { call.respondText(guestPageHtml(publicHost, standby.current?.path), ContentType.Text.Html) }
         get("/api/fleet") {
             call.respondText(
                 EvsJson.encodeToString(ListSerializer(TvStatus.serializer()), fleet.snapshot()),

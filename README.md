@@ -13,19 +13,82 @@ Requires JDK 21 and the Android SDK (platform 37.1, build tools 36.0.0).
 ./gradlew :tv-player:assembleDebug :controller-tablet:assembleDebug
 ```
 
-## Run the hub
+## Install the hub (Ubuntu Server)
+
+On the mini PC, with this repo checked out:
 
 ```bash
-./gradlew :hub-server:installDist
-EVS_MEDIA_DIR=/srv/evs/media EVS_DATA_DIR=/srv/evs/data hub-server/build/install/hub-server/bin/hub-server
+sudo tools/install-hub.sh
 ```
 
-| Variable | Default | |
+It installs Java and the Let's Encrypt client (lego), builds the hub, and runs it as the
+`evs-hub` service (starts on boot, restarts if it stops). Run it again to update; settings
+and data are kept.
+
+| Where | What |
+|---|---|
+| `/etc/evs/hub.env` | Settings below; `sudo systemctl restart evs-hub` after editing |
+| `/etc/evs/dns.env` | DNS provider access for the certificate (root only) |
+| `/var/lib/evs/media` | Video library: files here play on the TVs by name (type `reel.mp4` on the tablet) |
+| `/var/lib/evs/data` | TV names, zones, schedules, standby screen |
+| `journalctl -u evs-hub -f` | Logs |
+
+| Setting | Default | |
 |---|---|---|
-| `EVS_PORT` | `8080` | |
+| `EVS_PORT` | `8080` | LAN port for the TVs and tablet |
 | `EVS_MEDIA_DIR` | `./media` | Video files served at `/media/…` |
 | `EVS_DATA_DIR` | `./data` | TV names and zones |
 | `EVS_MDNS` | on | `off` disables the LAN advertisement |
+| `EVS_PUBLIC_HOST` | (none) | Guest page name, e.g. `connect.example.com`; empty = off |
+| `EVS_HTTPS_PORT` | `443` | Guest page port; serves only the guest page |
+| `EVS_TLS_CERT`, `EVS_TLS_KEY` | `/etc/evs/tls/…` | Kept up to date by `hub-cert.sh` |
+
+### Guest page and its certificate
+
+Guests open `https://connect.example.com` (the name is a setting). The certificate comes
+from Let's Encrypt by **DNS challenge**: no port is opened to the internet. Network
+layout, DNS record and firewall rules: **[docs/NETWORK.md](docs/NETWORK.md)**.
+
+1. Point the name at the hub's LAN address in public DNS (`connect.example.com → 10.20.0.10`).
+2. Put your DNS provider and an API token in `/etc/evs/dns.env` (the file lists the
+   common providers; any of [lego's ~150](https://go-acme.github.io/lego/dns/) works).
+3. `sudo /opt/evs-hub/hub-cert.sh --staging`: a dry run against Let's Encrypt's test
+   service, to check the DNS access.
+4. `sudo /opt/evs-hub/hub-cert.sh`: the real certificate. From then on the daily
+   `evs-cert.timer` renews it and restarts the hub to load it.
+
+The page itself is a placeholder until the share portal is built (see PLAN, phase 6).
+
+For development, without installing: `./gradlew :hub-server:run`, or
+`./gradlew :hub-server:installDist && hub-server/build/install/hub-server/bin/hub-server`.
+
+## Content: formats and storage
+
+| | Recommended |
+|---|---|
+| Container | MP4 (`.mp4`), with *faststart* so playback begins at once |
+| Video | **4K TVs:** HEVC (H.265), 3840×2160, 30 fps, 15–25 Mbps. **Safe default:** H.264, 1920×1080, 30 fps, 8–10 Mbps (the TVs upscale it well) |
+| Audio | AAC stereo, or none for a silent wall |
+| Loops | Cut the end to meet the start; the 7 Perimeter TVs stay in sync across loops |
+
+The onn 4K Pro decodes H.264, HEVC, VP9 and AV1 in hardware; `tools/hw-check.sh`
+confirms it on the first box. Synced playback is most reliable with files from the hub
+(rather than YouTube).
+
+**Storage:** 4K HEVC at 20 Mbps is about 9 GB per hour; 1080p H.264 at 8 Mbps about
+3.6 GB per hour. A typical library of a few hours of loops fits in under 50 GB, so a
+256 GB SSD is plenty and 512 GB leaves room to keep originals beside converted copies.
+
+Until the hub converts uploads by itself (planned), convert with ffmpeg:
+
+```bash
+# 4K HEVC
+ffmpeg -i input.mov -c:v libx265 -crf 22 -preset medium -tag:v hvc1 -r 30 \
+       -c:a aac -b:a 160k -movflags +faststart reel-4k.mp4
+# 1080p H.264
+ffmpeg -i input.mov -vf scale=1920:-2 -c:v libx264 -crf 20 -preset slow -r 30 \
+       -c:a aac -b:a 160k -movflags +faststart reel-1080p.mp4
+```
 
 ## Set up a TV (onn 4K Pro)
 

@@ -64,10 +64,23 @@ URLs. YouTube (embedded player) is best-effort only; web pages are not time-base
   * upload a video/photo → hub library → synced playback;
   * paste/share a YouTube or web link (installable as a PWA share target on Android).
   * Tablet can require approval, set time limits, and take the Perimeter back in one tap.
-* Browser screen sharing needs HTTPS: plan on `share.<clientdomain>` pointing at the hub
-  with a Let's Encrypt certificate via DNS challenge (needs DNS access).
-* If guests use a separate Wi-Fi, the router must forward mDNS between networks for
-  Chromecast discovery.
+* Browser screen sharing needs HTTPS: the page is at `https://connect.example.com` (a
+  setting), served by the hub on 443 with a Let's Encrypt certificate obtained by DNS
+  challenge. No inbound ports. **Done:** listener, certificate automation, guest-only port.
+* Guests are on their own Wi-Fi and reach only the hub's 443. Chromecast to the conference
+  room box across networks is optional (mDNS reflector + one rule): see
+  [NETWORK.md](NETWORK.md).
+
+## Decisions so far
+
+| Question | Decision |
+|---|---|
+| Google account on the boxes | None: set up as *Basic TV*, developer options on, provisioned as device owner and de-bloated by script |
+| Display hours | Set per zone on the tablet (*Display schedule…*), plus manual on/off; zones are editable |
+| Network | Own VLAN for hub, boxes and tablet; guest Wi-Fi separate, allowed only to the hub's 443 ([NETWORK.md](NETWORK.md)) |
+| Content | MP4: HEVC 4K or H.264 1080p, 30 fps (README *Content*); hub-side conversion planned |
+| Hub OS | Ubuntu Server, installed by `tools/install-hub.sh` as a systemd service |
+| Guest page name | `connect.example.com`, changeable in `/etc/evs/hub.env`; Let's Encrypt DNS-01, renewed daily by timer |
 
 ## Hub hardware
 
@@ -100,7 +113,7 @@ Ethernet (about $150–220), running Ubuntu Server. Set *power on after AC loss*
 | 3 | Sync engine | First version in place; tune on hardware |
 | 4 | Live thumbnails on the dashboard (player captures its own video surface) | Planned |
 | 5 | Scenes and schedules ("Client visit", "Normal day"), playlists, per-TV caching | Planned |
-| 6 | Guest share portal + WebRTC relay to Perimeter | Planned |
+| 6 | Guest share portal + WebRTC relay to Perimeter | HTTPS name, certificate and guest-only port done; portal planned |
 | 7 | Hardening: device-owner kiosk mode, watchdog, return-to-player after casts, fleet install script, auth on the hub | Planned |
 
 ## Risks to settle in phase 0
@@ -109,6 +122,6 @@ Ethernet (about $150–220), running Ubuntu Server. Set *power on after AC loss*
   provision each box as *device owner* via adb on a fresh reset (enables lock-task
   mode and returning to the player after a guest cast). Must be proven on the onn Pro.
 * **Background start after boot** needs `SYSTEM_ALERT_WINDOW` granted by adb (see README).
-* **Hub security.** The hub currently trusts everyone on the LAN. Before guest sharing
-  ships, add a pairing token for the tablet and TVs, and keep the TVs on a network
-  guests can't reach directly.
+* **Hub security.** The hub trusts everyone who can reach port 8080; the screens VLAN and
+  firewall rules (NETWORK.md) are what keep guests out. Guests reach only 443, which
+  serves only the guest page. A pairing token for the tablet is still worth adding.

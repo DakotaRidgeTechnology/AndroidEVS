@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Installs or updates the EVS hub on Ubuntu Server (22.04 or later), from this checkout.
+# Runs as a systemd service that starts on boot and restarts if it stops.
+#
+#   sudo tools/install-hub.sh
+#
+# Safe to run again to update: settings in /etc/evs and data in /var/lib/evs are kept.
+#   /opt/evs-hub          the hub
+#   /etc/evs/hub.env      settings (ports, guest page name)
+#   /etc/evs/dns.env      DNS provider access for the certificate (root only)
+#   /var/lib/evs          TV names, zones, schedules, standby screen, media library
+set -euo pipefail
+[ "$(id -u)" = 0 ] || exec sudo -- "$0" "$@"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+say() { printf '\n== %s\n' "$*"; }
+
+say "Packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq openjdk-21-jdk-headless openssl curl ca-certificates >/dev/null
+echo "   Java $(java -version 2>&1 | head -1)"
+
+if ! command -v lego >/dev/null; then
+  say "lego (Let's Encrypt client)"
+  arch="$(dpkg --print-architecture)"   # amd64 or arm64
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/go-acme/lego/releases/latest || true)"
+  tag="${url##*/}"
+  if [[ "$tag" == v* ]] && curl -fsSL "https://github.com/go-acme/lego/releases/download/$tag/lego_${tag}_linux_${arch}.tar.gz" \
+      | tar -xz -C /usr/local/bin lego; then
+    echo "   lego $tag from GitHub"
+  else
+    echo "   GitHub unreachable; using Ubuntu's (older) lego package"
+    apt-get install -y -qq lego >/dev/null
+  fi
+fi
+echo "   $(lego --version)"
+
+say "User and folders"
+id evs >/dev/null 2>&1 || useradd --system --home-dir /var/lib/evs --shell /usr/sbin/nologin evs
+install -d -o evs -g evs /var/lib/evs /var/lib/evs/data /var/lib/evs/media
+install -d -m 700 /var/lib/evs/acme
+install -d -m 755 /etc/evs
+[ -f /etc/evs/hub.env ] || install -m 644 "$REPO/deploy/hub.env.example" /etc/evs/hub.env
+[ -f /etc/evs/dns.env ] || install -m 600 "$REPO/deploy/dns.env.example" /etc/evs/dns.env
+echo "   settings: /etc/evs/hub.env, /etc/evs/dns.env"
+
+say "Build"
+builder="${SUDO_USER:-root}"
+sudo -u "$builder" -H bash -c "cd '$REPO' && ./gradlew -q :hub-server:installDist"
+rm -rf /opt/evs-hub.new
+cp -r "$REPO/hub-server/build/install/hub-server" /opt/evs-hub.new
+install -m 755 "$REPO/tools/hub-cert.sh" /opt/evs-hub.new/hub-cert.sh
+rm -rf /opt/evs-hub.old; [ -d /opt/evs-hub ] && mv /opt/evs-hub /opt/evs-hub.old
+mv /opt/evs-hub.new /opt/evs-hub
+
+say "Services"
+install -m 644 "$REPO/deploy/evs-hub.service" "$REPO/deploy/evs-cert.service" "$REPO/deploy/evs-cert.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --quiet evs-hub.service evs-cert.timer
+systemctl restart evs-hub.service
+systemctl start evs-cert.timer
+sleep 3
+if systemctl is-active --quiet evs-hub.service && curl -fsS "http://127.0.0.1:$(. /etc/evs/hub.env; echo "${EVS_PORT:-8080}")/health" >/dev/null; then
+  echo "   evs-hub running"
+else
+  echo "   evs-hub did not start; see: journalctl -u evs-hub -n 50"; exit 1
+fi
+
+say "Next"
+host="$(. /etc/evs/hub.env; echo "${EVS_PUBLIC_HOST:-}")"
+if [ -n "$host" ] && [ ! -f /etc/evs/tls/cert.pem ]; then
+  cat <<EOF
+   Guest page ($host) needs a certificate:
+   1. Point $host at this hub's LAN address (see docs/NETWORK.md).
+   2. Fill in your DNS provider in /etc/evs/dns.env:   sudo nano /etc/evs/dns.env
+   3. sudo /opt/evs-hub/hub-cert.sh --staging    (a dry run against Let's Encrypt's test service)
+   4. sudo /opt/evs-hub/hub-cert.sh              (the real one; renewals are automatic)
+EOF
+else
+  echo "   Done. Logs: journalctl -u evs-hub -f"
+fi

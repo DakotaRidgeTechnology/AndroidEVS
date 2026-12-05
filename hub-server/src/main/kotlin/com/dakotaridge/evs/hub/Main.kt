@@ -1,6 +1,8 @@
 package com.dakotaridge.evs.hub
 
+import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.engine.sslConnector
 import io.ktor.server.netty.Netty
 import org.slf4j.LoggerFactory
 import java.io.File
@@ -32,5 +34,30 @@ fun main() {
 
     log.info("EVS hub on port {}, media from {}", port, mediaDir.absolutePath)
     val standby = StandbyStore(File(dataDir, "standby"))
-    embeddedServer(Netty, port = port, host = "0.0.0.0") { hubModule(fleet, mediaDir, standby) }.start(wait = true)
+
+    // Guest page over HTTPS, using the certificate tools/hub-cert.sh keeps up to date.
+    // Until a certificate exists the hub runs without it (LAN port only).
+    val publicHost = System.getenv("EVS_PUBLIC_HOST")?.trim()?.ifEmpty { null }
+    val httpsPort = System.getenv("EVS_HTTPS_PORT")?.toIntOrNull() ?: 443
+    val certFile = File(System.getenv("EVS_TLS_CERT") ?: "/etc/evs/tls/cert.pem")
+    val keyFile = File(System.getenv("EVS_TLS_KEY") ?: "/etc/evs/tls/key.pem")
+    val keyStore = when {
+        !certFile.exists() || !keyFile.exists() -> {
+            if (publicHost != null) log.warn("No certificate yet ({}): guest page for {} is off. Run hub-cert.sh.", certFile, publicHost)
+            null
+        }
+        else -> runCatching { Tls.keyStore(certFile, keyFile) }
+            .onSuccess { log.info("Guest page on https port {}: {}", httpsPort, Tls.describe(it)) }
+            .onFailure { log.error("Certificate unusable, guest page is off: {}", it.message) }
+            .getOrNull()
+    }
+
+    embeddedServer(Netty, configure = {
+        connector { this.port = port; host = "0.0.0.0" }
+        if (keyStore != null) {
+            sslConnector(keyStore, Tls.ALIAS, { Tls.PASSWORD }, { Tls.PASSWORD }) { this.port = httpsPort; host = "0.0.0.0" }
+        }
+    }) {
+        hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost)
+    }.start(wait = true)
 }

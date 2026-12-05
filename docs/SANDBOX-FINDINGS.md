@@ -34,6 +34,29 @@ hardware acceleration, so they test behaviour, not speed or video smoothness.
   within 30 min after a hub restart, and survive restarts (unit-tested).
 * Hub restart: all 9 TVs + tablet reconnect in ~1.3 s (resilience test).
 
+## Guest page over HTTPS (connect.example.com)
+
+Tested here:
+* The real hub (Netty) served the guest page over HTTPS with a certificate the script
+  installed. curl, checking the certificate by name, got 200 over HTTP/2. A different
+  name was refused (certificate mismatch).
+* On the HTTPS port, `/api/fleet`, `/api/power`, `/ws` and `/media/…` all answer 404.
+  The LAN port is unchanged. This is also covered by an automated test (`GuestTest`).
+* With no certificate yet, the hub starts on the LAN port only and logs why the guest page
+  is off.
+* `hub-cert.sh` was run with a stand-in for lego that writes files the way lego does.
+  Covered: staging dry run (nothing installed), first issue, unchanged renewal, forced
+  renewal, empty name (guest page off), invalid name, quoted settings. The key was
+  converted to PKCS#8, installed with 640 permissions, and settings were read without
+  executing them.
+* The hub builds on a machine with no Android SDK (as on the mini PC).
+
+Not tested here:
+* A real Let's Encrypt DNS-01 run. The sandbox blocks downloading lego, and a real run
+  needs the DNS provider's API token. The first run on the hub should use `--staging`.
+* `tools/install-hub.sh` on a real Ubuntu machine. This sandbox has no systemd. The unit
+  files pass `systemd-analyze verify`.
+
 ## Not verifiable without hardware
 
 * **HDMI-CEC itself**: the emulator has no HDMI, so no CEC service. The code path up to
