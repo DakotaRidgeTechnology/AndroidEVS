@@ -1,6 +1,7 @@
 package com.dakotaridge.evs.controller
 
 import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.PowerSchedule
 import com.dakotaridge.evs.protocol.StandbyInfo
@@ -20,6 +21,8 @@ data class ControlUiState(
     val schedules: List<PowerSchedule> = emptyList(),
     /** The zones, in display order, as the hub last announced them. */
     val zones: List<ZoneInfo> = Zones.defaults,
+    /** The standby logo, decoded small, when the standby screen is an image. */
+    val standbyImage: ImageBitmap? = null,
 ) {
     fun zoneName(id: String?): String = zones.firstOrNull { it.id == id }?.name ?: "Unassigned"
 

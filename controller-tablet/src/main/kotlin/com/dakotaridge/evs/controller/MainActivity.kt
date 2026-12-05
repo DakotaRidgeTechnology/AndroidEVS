@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         readShare(intent)
         setContent {
             val ui by vm.uiState.collectAsStateWithLifecycle()
-            MaterialTheme(colorScheme = darkColorScheme()) { ControlScreen(ui, vm, shared, vm.errors) }
+            EvsTheme { ControlScreen(ui, vm, shared, vm.errors) }
         }
     }
 

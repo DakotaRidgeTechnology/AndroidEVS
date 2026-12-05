@@ -1,8 +1,7 @@
 package com.dakotaridge.evs.controller
 
 import android.net.Uri
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.dakotaridge.evs.protocol.MediaSource
@@ -61,13 +60,16 @@ class TabletScreenshots {
         TvStatus("new", "New TV 7f3a", null, online = true, model = "onn 4K Pro"),
     )
     private val logo = StandbyInfo("0323bff2749f62a1", StandbyInfo.Kind.IMAGE, "image/png", 31_062, "acme-logo.png")
-    private val connected = ControlUiState(true, null, "ws://192.168.1.10:8080/ws", office, logo)
+    /** The logo as the tablet would have it from the hub. */
+    private val logoImage = javaClass.getResourceAsStream("/acme-logo.png")!!.readBytes()
+        .let { decodeSmall(it, 640)!!.asImageBitmap() }
+    private val connected = ControlUiState(true, null, "ws://192.168.1.10:8080/ws", office, logo, standbyImage = logoImage)
 
-    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false, editing: Boolean = false, editTv: String? = null) {
+    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false, editing: Boolean = false, editTv: String? = null, standby: Boolean = false, compact: Boolean = false) {
         compose.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            EvsTheme {
                 ControlScreen(state, noActions, mutableStateOf(input), initialSelected = selected, openMenuFor = menuFor, schedulesOpen = mutableStateOf(schedules),
-                    editing = mutableStateOf(editing), editTvInitially = editTv)
+                    editing = mutableStateOf(editing), editTvInitially = editTv, standbyOpen = mutableStateOf(standby), compact = mutableStateOf(compact))
             }
         }
         compose.waitForIdle()
@@ -104,4 +106,8 @@ class TabletScreenshots {
     @Test fun editLayout() = shot("tablet-6-edit-layout", edited, editing = true)
 
     @Test fun editTv() = shot("tablet-7-edit-tv", edited, editing = true, editTv = "new")
+
+    @Test fun standbyScreen() = shot("tablet-8-standby-screen", connected, standby = true)
+
+    @Test fun compactView() = shot("tablet-9-compact", connected, compact = true)
 }

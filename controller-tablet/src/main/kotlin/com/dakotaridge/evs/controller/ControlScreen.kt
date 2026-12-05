@@ -3,40 +3,40 @@ package com.dakotaridge.evs.controller
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.style.TextAlign
-import com.dakotaridge.evs.protocol.ZoneInfo
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,25 +45,52 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.window.DialogProperties
 import com.dakotaridge.evs.protocol.ContentParser
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvStatus
+import com.dakotaridge.evs.protocol.ZoneInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+
+/** What a TV is doing, as the dashboard shows it. */
+internal enum class TileStatus(val label: String, val color: Color) {
+    PLAYING("Playing", EvsColors.playing),
+    SHOWING("Showing", EvsColors.playing),
+    STANDBY("Standby", EvsColors.standby),
+    CASTING("Guest casting", EvsColors.casting),
+    DISPLAY_OFF("Display off", EvsColors.off),
+    OFFLINE("Offline", EvsColors.offline),
+}
+
+internal fun TvStatus.tileStatus(): TileStatus = when {
+    !online -> TileStatus.OFFLINE
+    !playback.displayOn -> TileStatus.DISPLAY_OFF
+    playback.externalActivity != null -> TileStatus.CASTING
+    playback.source is MediaSource.WebPage -> TileStatus.SHOWING
+    playback.source != null -> TileStatus.PLAYING
+    else -> TileStatus.STANDBY
+}
 
 /**
  * The tablet's one screen. [initialSelected], [openMenuFor] and the open-dialog states exist
@@ -80,99 +107,64 @@ fun ControlScreen(
     schedulesOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     editing: MutableState<Boolean> = remember { mutableStateOf(false) },
     editTvInitially: String? = null,
+    standbyOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
+    compact: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
 ) {
     val fleet = state.fleet
-    val connected = state.connected
     var selected by remember { mutableStateOf(initialSelected) }
     var loop by remember { mutableStateOf(true) }
     var editTv by remember { mutableStateOf(editTvInitially) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { messages.collect { snackbar.showSnackbar(it) } }
-
     val parsed = ContentParser.parse(input.value)
+    val send = Sender(parsed, loop, actions)
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
-        Column(Modifier.padding(pad).padding(horizontal = 16.dp, vertical = 8.dp).fillMaxSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (editing.value) "Edit layout" else "EVS Control", style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.width(16.dp))
-                StatusDot(connected)
-                Text(
-                    if (connected) "  Hub connected"
-                    else "  Looking for hub at ${state.hubUrl}" + (state.connectionError?.let { " ($it)" } ?: ""),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (editing.value) {
-                    Button(onClick = { editing.value = false }) { Text("Done") }
-                } else {
-                    TextButton(onClick = { schedulesOpen.value = true }) { Text("Display schedule…") }
-                    TextButton(onClick = { editing.value = true; selected = emptySet() }) { Text("Edit layout") }
-                    HubAddressButton(state.hubUrl, actions)
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
+        Column(Modifier.padding(pad).padding(horizontal = 20.dp).fillMaxSize()) {
+            Header(state, actions, editing, schedulesOpen, standbyOpen, compact) { selected = emptySet() }
             if (editing.value) {
                 EditBar(state, actions)
             } else {
-                // ---- What to show ----
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = input.value,
-                        onValueChange = { input.value = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        label = { Text("YouTube link, video URL, web page, or hub file (e.g. reel.mp4)") },
-                        supportingText = { Text(parsed?.let { describe(it) } ?: "Paste or share a link") },
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Checkbox(checked = loop, onCheckedChange = { loop = it })
-                    Text("Loop")
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    state.zones.filter { z -> fleet.any { it.zone == z.id } }.forEach { zone ->
-                        Button(enabled = parsed != null, onClick = { actions.send(Target.InZone(zone.id), parsed!!, loop) }) {
-                            Text("Show on ${zone.name}")
-                        }
-                    }
-                    Button(enabled = parsed != null && selected.isNotEmpty(), onClick = { actions.send(Target.Tvs(selected.toList()), parsed!!, loop) }) {
-                        Text("Show on selected (${selected.size})")
-                    }
-                    OutlinedButton(enabled = selected.isNotEmpty(), onClick = { actions.stop(Target.Tvs(selected.toList())) }) {
-                        Text("Stop selected")
-                    }
-                    if (selected.isNotEmpty()) OutlinedButton(onClick = { selected = emptySet() }) { Text("Clear") }
-                }
-                Spacer(Modifier.height(8.dp))
-                StandbyRow(state, actions)
+                SendBar(input, parsed, loop, { loop = it }, selected, send, actions) { selected = emptySet() }
             }
-            Spacer(Modifier.height(4.dp))
-            HorizontalDivider()
+            HorizontalDivider(Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
             // ---- The TVs, zone by zone, in the order set in Edit layout ----
             val sections = state.zones.map { it.id as String? to it.name } + (null to "Unassigned")
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                // Cards are sized so 7 fit across: a 7-TV zone fills one line, small zones share one.
-                val gap = 8.dp
-                val cardWidth = ((maxWidth - gap * 6) / 7).coerceAtLeast(150.dp)
+                // As many columns as fit at >= 260 dp a tile (4 on a 10-11" tablet). A zone is a
+                // block of whole tiles, so small zones share a row and the wall reads as a grid.
+                // Compact: 7 across, so a 7-TV zone and the rest fit on one screen.
+                val gap = if (compact.value) 10.dp else 16.dp
+                val minTile = if (compact.value) 150.dp else 260.dp
+                val columns = ((maxWidth + gap) / (minTile + gap)).toInt().coerceAtLeast(1)
+                // 1 dp spare per tile: pixel rounding must never push the last tile onto a new row.
+                val tileWidth = (maxWidth - gap * (columns - 1)) / columns - 1.dp
                 FlowRow(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (fleet.isEmpty() && !editing.value) Text("No TVs yet. Open EVS Player on each TV.", modifier = Modifier.padding(24.dp))
+                    if (fleet.isEmpty() && !editing.value) EmptyFleet()
                     for ((zoneId, name) in sections) {
                         val tvs = state.tvsIn(zoneId)
                         // Empty zones only show while editing, so there's somewhere to put TVs.
                         if (tvs.isEmpty() && !(editing.value && zoneId != null)) continue
-                        Column {
-                            ZoneHeader(name, zoneId, tvs, state, actions, editing.value)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap), maxItemsInEachRow = 7) {
+                        // A one-TV zone gets two slots where its header needs them: in compact view,
+                        // and while editing (four buttons).
+                        val wide = (compact.value && columns >= 6) || (editing.value && columns >= 2)
+                        val slots = if (wide) tvs.size.coerceAtLeast(2) else tvs.size
+                        val tilesWide = slots.coerceIn(1, columns)
+                        val blockWidth = tileWidth * tilesWide + gap * (tilesWide - 1) + 1.dp
+                        Column(Modifier.width(blockWidth)) {
+                            ZoneHeader(name, zoneId, tvs, state, actions, editing.value, send, oneLine = tilesWide >= (if (editing.value) 3 else 2) && !compact.value,
+                                allSelected = tvs.isNotEmpty() && tvs.all { it.tvId in selected },
+                                onSelectAll = { all -> selected = if (all) selected + tvs.map { it.tvId } else selected - tvs.map { it.tvId }.toSet() })
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap), maxItemsInEachRow = columns) {
                                 tvs.forEachIndexed { i, tv ->
-                                    TvCard(
+                                    TvTile(
                                         tv = tv,
-                                        zones = state.zones,
+                                        state = state,
                                         isSelected = tv.tvId in selected,
                                         onTap = {
                                             if (editing.value) editTv = tv.tvId
@@ -188,10 +180,11 @@ fun ControlScreen(
                                             if (j in ids.indices) { ids[i] = ids[j].also { ids[j] = ids[i] }; actions.arrange(zoneId, ids) }
                                         },
                                         canMoveLeft = i > 0, canMoveRight = i < tvs.lastIndex,
-                                        modifier = Modifier.width(cardWidth),
+                                        compact = compact.value,
+                                        modifier = Modifier.width(tileWidth),
                                     )
                                 }
-                                if (tvs.isEmpty()) EmptyZone(Modifier.width(cardWidth))
+                                if (tvs.isEmpty()) EmptyZone(Modifier.width(tileWidth))
                             }
                         }
                     }
@@ -200,66 +193,153 @@ fun ControlScreen(
         }
     }
     if (schedulesOpen.value) SchedulesDialog(state, actions) { schedulesOpen.value = false }
+    if (standbyOpen.value) StandbyDialog(state, actions) { standbyOpen.value = false }
     editTv?.let { id -> fleet.firstOrNull { it.tvId == id } }?.let { tv -> TvEditDialog(tv, state, actions) { editTv = null } }
 }
 
-/** Zone name and count; below it the zone's display power, or its edit controls. */
+/** Sends the parsed link, if any, to a target. */
+private class Sender(val source: MediaSource?, val loop: Boolean, val actions: ControlActions) {
+    val ready get() = source != null
+    fun to(target: Target) { source?.let { actions.send(target, it, loop) } }
+}
+
 @Composable
-private fun ZoneHeader(name: String, zoneId: String?, tvs: List<TvStatus>, state: ControlUiState, actions: ControlActions, editing: Boolean) {
-    Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$name (${tvs.size})", style = MaterialTheme.typography.titleMedium)
-            val off = tvs.count { it.online && !it.playback.displayOn }
-            if (off > 0 && !editing) Text("  ·  $off off", color = Color(0xFF94A3B8))
+private fun Header(
+    state: ControlUiState, actions: ControlActions, editing: MutableState<Boolean>,
+    schedulesOpen: MutableState<Boolean>, standbyOpen: MutableState<Boolean>, compact: MutableState<Boolean>, clearSelection: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (editing.value) "Edit layout" else "EVS Control", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.width(16.dp))
+        HubPill(state)
+        Spacer(Modifier.weight(1f))
+        if (editing.value) {
+            Button(onClick = { editing.value = false }) { Text("Done") }
+        } else {
+            TextButton(onClick = { compact.value = !compact.value }) { Text(if (compact.value) "Large view" else "Compact view") }
+            TextButton(onClick = { standbyOpen.value = true }) { Text("Standby screen") }
+            TextButton(onClick = { schedulesOpen.value = true }) { Text("Schedule") }
+            TextButton(onClick = { editing.value = true; clearSelection() }) { Text("Edit layout") }
+            HubAddressButton(state.hubUrl, actions)
         }
-        Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+    }
+}
+
+/** Hub link status, with the reason when it's down. */
+@Composable
+private fun HubPill(state: ControlUiState) {
+    val ok = state.connected
+    val online = state.fleet.count { it.online }
+    Pill(
+        if (ok) "Hub connected · $online of ${state.fleet.size} TVs online"
+        else "Hub not connected" + (state.connectionError?.let { ": $it" } ?: ""),
+        if (ok) EvsColors.playing else EvsColors.offline,
+        background = MaterialTheme.colorScheme.surfaceContainerHigh,
+    )
+}
+
+/** Paste a link, then send it with a zone's "Show here", or to the TVs tapped. */
+@Composable
+private fun SendBar(
+    input: MutableState<String>, parsed: MediaSource?, loop: Boolean, setLoop: (Boolean) -> Unit,
+    selected: Set<String>, send: Sender, actions: ControlActions, clearSelection: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = input.value,
+            onValueChange = { input.value = it },
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            placeholder = { Text("Paste a YouTube link, video URL, web page, or hub file (reel.mp4)…") },
+            trailingIcon = parsed?.let { { Pill(kindLabel(it), EvsColors.primary, Modifier.padding(end = 12.dp)) } },
+            shape = RoundedCornerShape(12.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = loop, onCheckedChange = setLoop)
+            Text("Loop", style = MaterialTheme.typography.bodyLarge)
+        }
+        if (selected.isEmpty()) {
+            FilledTonalButton(enabled = send.ready, onClick = { send.to(Target.All) }) { Text("Show on all TVs") }
+        } else {
+            Button(enabled = send.ready, onClick = { send.to(Target.Tvs(selected.toList())) }) { Text("Show on ${selected.size} selected") }
+            OutlinedButton(onClick = { actions.stop(Target.Tvs(selected.toList())) }) { Text("Stop") }
+            TextButton(onClick = clearSelection) { Text("Clear") }
+        }
+    }
+}
+
+/** Zone name with what it's doing, and its actions (or its edit controls while editing). */
+@Composable
+private fun ZoneHeader(
+    name: String, zoneId: String?, tvs: List<TvStatus>, state: ControlUiState, actions: ControlActions,
+    editing: Boolean, send: Sender, oneLine: Boolean, allSelected: Boolean, onSelectAll: (Boolean) -> Unit,
+) {
+    val title: @Composable (Modifier) -> Unit = { mod ->
+        Row(mod, verticalAlignment = Alignment.Bottom) {
+            Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(10.dp))
+            Text(zoneSummary(tvs), style = MaterialTheme.typography.bodyMedium, color = EvsColors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    // Wide zones: name and actions on one line. Narrow ones: actions under the name.
+    if (oneLine) Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        title(Modifier.weight(1f))
+        ZoneActions(zoneId, tvs, state, actions, editing, send, allSelected, onSelectAll)
+    } else Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp)) {
+        title(Modifier)
+        Spacer(Modifier.height(6.dp))
+        ZoneActions(zoneId, tvs, state, actions, editing, send, allSelected, onSelectAll)
+    }
+}
+
+@Composable
+private fun ZoneActions(
+    zoneId: String?, tvs: List<TvStatus>, state: ControlUiState, actions: ControlActions,
+    editing: Boolean, send: Sender, allSelected: Boolean, onSelectAll: (Boolean) -> Unit,
+) {
+        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                zoneId == null -> Text(
-                    if (editing) "New TVs appear here. Tap one to name it." else "Not in a zone yet",
-                    style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8),
-                )
-                editing -> ZoneEditControls(zoneId, state, actions)
+                editing && zoneId != null -> ZoneEditControls(zoneId, state, actions)
+                editing -> Text("New TVs appear here. Tap one to name it.", style = MaterialTheme.typography.bodyMedium, color = EvsColors.muted)
                 else -> {
-                    Text("Displays", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
-                    SmallTextButton("On") { actions.setPower(Target.InZone(zoneId), true) }
-                    SmallTextButton("Off") { actions.setPower(Target.InZone(zoneId), false) }
+                    if (zoneId != null) {
+                        Button(enabled = send.ready, onClick = { send.to(Target.InZone(zoneId)) }, contentPadding = PaddingValues(horizontal = 16.dp)) {
+                            Text("Show here")
+                        }
+                    }
+                    if (tvs.size > 1) OutlinedButton(onClick = { onSelectAll(!allSelected) }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                        Text(if (allSelected) "Unselect" else "Select all")
+                    }
+                    if (zoneId != null) PowerToggle(zoneId, tvs, actions)
                 }
             }
         }
+}
+
+/** Turns the zone's displays off, or on when they're all off. */
+@Composable
+private fun PowerToggle(zoneId: String, tvs: List<TvStatus>, actions: ControlActions) {
+    val awake = tvs.filter { it.online }
+    val allOff = awake.isNotEmpty() && awake.none { it.playback.displayOn }
+    TextButton(onClick = { actions.setPower(Target.InZone(zoneId), allOff) }, contentPadding = PaddingValues(horizontal = 10.dp)) {
+        Text(if (allOff) "Turn displays on" else "Displays off")
     }
 }
 
-@Composable
-internal fun SmallTextButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label) }
-}
-
-@Composable
-private fun ArrowButton(label: String, enabled: Boolean, onClick: () -> Unit) {
-    if (!enabled) return
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(0.dp),
-        modifier = Modifier.size(40.dp).background(Color(0x99000000), CircleShape),
-    ) { Text(label, style = MaterialTheme.typography.titleLarge, color = Color.White) }
-}
-
-@Composable
-private fun EmptyZone(modifier: Modifier) {
-    Box(
-        modifier.aspectRatio(16f / 11f).border(1.dp, Color(0xFF475569), RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("No TVs yet.\nTap a TV to move it here.", color = Color(0xFF94A3B8), style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
-    }
+private fun zoneSummary(tvs: List<TvStatus>): String {
+    if (tvs.isEmpty()) return "no TVs"
+    val counts = tvs.groupingBy { it.tileStatus() }.eachCount()
+    return listOf(TileStatus.PLAYING, TileStatus.SHOWING, TileStatus.CASTING, TileStatus.STANDBY, TileStatus.DISPLAY_OFF, TileStatus.OFFLINE)
+        .mapNotNull { s -> counts[s]?.let { "$it ${s.label.lowercase()}" } }
+        .joinToString(" · ")
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TvCard(
+private fun TvTile(
     tv: TvStatus,
-    zones: List<ZoneInfo>,
+    state: ControlUiState,
     isSelected: Boolean,
     onTap: () -> Unit,
     actions: ControlActions,
@@ -269,50 +349,36 @@ private fun TvCard(
     onMove: (Int) -> Unit,
     canMoveLeft: Boolean,
     canMoveRight: Boolean,
+    compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(menuInitiallyOpen) }
-    val displayOff = tv.online && !tv.playback.displayOn
+    val status = tv.tileStatus()
     Box(modifier) {
         Card(
             modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onTap, onLongClick = { if (!editing) menu = true }),
-            border = if (isSelected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null,
-            colors = CardDefaults.cardColors(),
+            shape = RoundedCornerShape(16.dp),
+            border = if (isSelected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         ) {
-            Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(if (displayOff) Color.Black else Color(0xFF0F172A)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    when {
-                        !tv.online -> "Offline"
-                        displayOff -> "Display off"
-                        else -> tv.playback.externalActivity ?: tv.playback.source?.let { describe(it) } ?: "Standby screen"
-                    },
-                    color = when {
-                        displayOff || !tv.online -> Color(0xFF64748B)
-                        tv.playback.externalActivity != null -> Color(0xFFFBBF24)
-                        else -> Color.White
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 40.dp, vertical = 6.dp),
-                )
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                Screen(tv, status, state, compact)
+                Pill(status.label, status.color, Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 10.dp), small = compact)
+                if (isSelected) CheckBadge(Modifier.align(Alignment.TopEnd).padding(10.dp))
                 if (editing) {
-                    // Reorder in place; tap the card for name, zone, identify and remove.
-                    Box(Modifier.align(Alignment.CenterStart)) { ArrowButton("←", canMoveLeft) { onMove(-1) } }
-                    Box(Modifier.align(Alignment.CenterEnd)) { ArrowButton("→", canMoveRight) { onMove(1) } }
+                    // Reorder in place; tap the tile for name, zone, identify and remove.
+                    Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { ArrowButton("←", canMoveLeft) { onMove(-1) } }
+                    Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { ArrowButton("→", canMoveRight) { onMove(1) } }
                 }
             }
-            Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(tv.online)
-                Text(" ${tv.name}", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (editing) Text("Edit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                else if (tv.playback.playing) Text("▶", color = Color(0xFF4ADE80))
+            Row(Modifier.padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 8.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tv.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (editing) Text("Edit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (tv.playback.source != null) {
-                zones.filter { it.id != tv.zone }.forEach { zone ->
+                state.zones.filter { it.id != tv.zone }.forEach { zone ->
                     DropdownMenuItem(text = { Text("Move to ${zone.name}") }, onClick = {
                         actions.move(tv.tvId, Target.InZone(zone.id), stopSource = true); menu = false
                     })
@@ -323,8 +389,9 @@ private fun TvCard(
                 DropdownMenuItem(text = { Text("Stop") }, onClick = { actions.stop(Target.Tv(tv.tvId)); menu = false })
                 HorizontalDivider()
             }
-            DropdownMenuItem(text = { Text(if (displayOff) "Turn display on" else "Turn display off") }, onClick = {
-                actions.setPower(Target.Tv(tv.tvId), displayOff); menu = false
+            val off = status == TileStatus.DISPLAY_OFF
+            DropdownMenuItem(text = { Text(if (off) "Turn display on" else "Turn display off") }, onClick = {
+                actions.setPower(Target.Tv(tv.tvId), off); menu = false
             })
             DropdownMenuItem(text = { Text("Identify (show name on TV)") }, onClick = { actions.identify(tv.tvId); menu = false })
             DropdownMenuItem(text = { Text("Edit name and zone…") }, onClick = { onEdit(); menu = false })
@@ -332,9 +399,130 @@ private fun TvCard(
     }
 }
 
+/** The tile's picture of what the TV shows. */
 @Composable
-private fun StatusDot(on: Boolean) {
-    Box(Modifier.size(10.dp).background(if (on) Color(0xFF4ADE80) else Color(0xFFEF4444), CircleShape))
+private fun Screen(tv: TvStatus, status: TileStatus, state: ControlUiState, compact: Boolean) {
+    val source = tv.playback.source
+    val big = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
+    val pad = if (compact) 8.dp else 14.dp
+    when (status) {
+        TileStatus.STANDBY -> Box(Modifier.fillMaxSize().background(EvsColors.screenDark), contentAlignment = Alignment.Center) {
+            val logo = state.standbyImage
+            if (logo != null) {
+                Image(logo, "Standby screen", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Text(if (state.standby?.kind?.name == "VIDEO") "Standby video" else "Standby screen",
+                    style = MaterialTheme.typography.titleMedium, color = EvsColors.muted)
+            }
+        }
+        TileStatus.PLAYING, TileStatus.SHOWING -> Box(
+            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF15365A), Color(0xFF0A1424)), Offset.Zero, Offset(600f, 400f))),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            Column(Modifier.padding(pad)) {
+                if (!compact) Text(source?.let(::kindLabel) ?: "", style = MaterialTheme.typography.labelLarge, color = EvsColors.standby)
+                Text(source?.let(::shortTitle) ?: "", style = big, color = Color.White,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        TileStatus.CASTING -> Box(
+            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF4A3208), Color(0xFF1A1206)), Offset.Zero, Offset(600f, 400f))),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            Column(Modifier.padding(pad)) {
+                Text("A guest is casting", style = big, color = EvsColors.casting)
+                if (!compact) Text("Chromecast built-in", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFDE68A))
+            }
+        }
+        TileStatus.DISPLAY_OFF -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Display off", style = MaterialTheme.typography.titleMedium, color = EvsColors.off)
+                if (!compact) Text("Long-press to turn on", style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+            }
+        }
+        TileStatus.OFFLINE -> Box(Modifier.fillMaxSize().background(Color(0xFF1C1116)), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Not connected", style = MaterialTheme.typography.titleMedium, color = EvsColors.offline)
+                if (!compact) Text("Check the box's power and network", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB08A8F))
+            }
+        }
+    }
+}
+
+/** A small rounded label with a coloured dot. */
+@Composable
+internal fun Pill(text: String, color: Color, modifier: Modifier = Modifier, background: Color = Color(0xD9060A12), small: Boolean = false) {
+    Row(
+        modifier.background(background, RoundedCornerShape(50)).padding(horizontal = if (small) 8.dp else 10.dp, vertical = if (small) 3.dp else 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(color, CircleShape))
+        Spacer(Modifier.width(7.dp))
+        Text(text, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun CheckBadge(modifier: Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onPrimary
+    Canvas(modifier.size(30.dp)) {
+        drawCircle(primary)
+        val w = size.width
+        val stroke = w * 0.11f
+        drawLine(ink, Offset(w * 0.28f, w * 0.52f), Offset(w * 0.44f, w * 0.68f), stroke, StrokeCap.Round)
+        drawLine(ink, Offset(w * 0.44f, w * 0.68f), Offset(w * 0.73f, w * 0.36f), stroke, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun ArrowButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    if (!enabled) return
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.size(48.dp).background(Color(0xCC000000), CircleShape),
+    ) { Text(label, style = MaterialTheme.typography.headlineSmall, color = Color.White) }
+}
+
+@Composable
+internal fun SmallTextButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(label) }
+}
+
+@Composable
+private fun EmptyZone(modifier: Modifier) {
+    Box(
+        modifier.aspectRatio(16f / 11f).border(1.5.dp, Color(0xFF475569), RoundedCornerShape(16.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("No TVs yet.\nTap a TV and pick this zone.", color = EvsColors.muted, style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
+    }
+}
+
+@Composable
+private fun EmptyFleet() {
+    Column(Modifier.fillMaxWidth().padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("No TVs yet", style = MaterialTheme.typography.titleLarge)
+        Text("Open EVS Player on each TV; they appear here automatically.", style = MaterialTheme.typography.bodyLarge, color = EvsColors.muted)
+    }
+}
+
+internal fun kindLabel(source: MediaSource): String = when (source) {
+    is MediaSource.HubFile -> "Video file"
+    is MediaSource.StreamUrl -> "Video stream"
+    is MediaSource.YouTube -> "YouTube"
+    is MediaSource.WebPage -> "Web page"
+}
+
+/** A title that fits a tile: file names without folders, pages without the scheme. */
+internal fun shortTitle(source: MediaSource): String = when (source) {
+    is MediaSource.HubFile -> source.title.substringAfterLast('/')
+    is MediaSource.StreamUrl -> source.title.substringAfterLast('/').substringBefore('?').ifEmpty { source.title }
+    is MediaSource.YouTube -> if (source.title.startsWith("YouTube ")) source.videoId else source.title
+    is MediaSource.WebPage -> source.title.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
 }
 
 internal fun formatSize(bytes: Long): String = when {
@@ -343,32 +531,47 @@ internal fun formatSize(bytes: Long): String = when {
     else -> "%.1f MB".format(bytes / 1_000_000.0)
 }
 
-private fun describe(source: MediaSource): String = when (source) {
-    is MediaSource.HubFile -> "Hub file: ${source.title}"
-    is MediaSource.StreamUrl -> "Video: ${source.title}"
-    is MediaSource.YouTube -> "YouTube: ${source.videoId}"
-    is MediaSource.WebPage -> "Web page: ${source.title}"
-}
-
-/** The company logo/video shown on every TV when nothing is playing. */
+/** The company logo/video every TV shows when nothing is playing. */
 @Composable
-private fun StandbyRow(state: ControlUiState, actions: ControlActions) {
+private fun StandbyDialog(state: ControlUiState, actions: ControlActions, onClose: () -> Unit) {
     val standby = state.standby
-    val uploading = state.uploading
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(actions::uploadStandby) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Standby screen:", style = MaterialTheme.typography.titleSmall)
-        Text(
-            when {
-                uploading -> "Uploading…"
-                standby == null -> "Default"
-                else -> "${standby!!.fileName} (${standby!!.kind.name.lowercase()}, ${formatSize(standby!!.sizeBytes)})"
-            },
-            modifier = Modifier.weight(1f),
-        )
-        OutlinedButton(enabled = !uploading, onClick = { pick.launch(arrayOf("image/*", "video/*")) }) { Text("Upload logo or video…") }
-        if (standby != null) OutlinedButton(enabled = !uploading, onClick = { actions.resetStandby() }) { Text("Reset to default") }
-    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.width(640.dp),
+        title = { Text("Standby screen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Every TV shows this when nothing is playing: a logo image, or a short looping video.",
+                    style = MaterialTheme.typography.bodyLarge, color = EvsColors.muted)
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(EvsColors.screenDark, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val logo = state.standbyImage
+                    when {
+                        logo != null -> Image(logo, "Standby screen", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        standby != null -> Text("Looping video: ${standby.fileName}", color = EvsColors.muted)
+                        else -> Text("Default (EVS Player)", color = EvsColors.muted)
+                    }
+                }
+                Text(
+                    when {
+                        state.uploading -> "Uploading…"
+                        standby == null -> "Using the default screen"
+                        else -> "${standby.fileName} · ${standby.kind.name.lowercase()} · ${formatSize(standby.sizeBytes)}"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !state.uploading, onClick = { pick.launch(arrayOf("image/*", "video/*")) }) { Text("Upload logo or video…") }
+                    if (standby != null) OutlinedButton(enabled = !state.uploading, onClick = { actions.resetStandby() }) { Text("Use default") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
 }
 
 /** Set the hub address by hand when it can't be found automatically. */
@@ -376,7 +579,7 @@ private fun StandbyRow(state: ControlUiState, actions: ControlActions) {
 private fun HubAddressButton(hubUrl: String, actions: ControlActions) {
     var open by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
-    TextButton(onClick = { text = hubUrl; open = true }) { Text("Hub address…") }
+    TextButton(onClick = { text = hubUrl; open = true }) { Text("Hub…") }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Text("Hub address") },

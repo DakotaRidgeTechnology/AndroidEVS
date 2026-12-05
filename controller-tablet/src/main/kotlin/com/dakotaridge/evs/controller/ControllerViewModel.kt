@@ -31,6 +31,14 @@ import com.dakotaridge.evs.protocol.TvStatus
 import com.dakotaridge.evs.protocol.ZoneInfo
 import com.dakotaridge.evs.protocol.Zones
 import com.dakotaridge.evs.protocol.fleetView
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.withContext
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSockets
@@ -40,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActions {
     val hubLocator = HubLocator(app).also { it.startDiscovery() }
     private val client = HttpClient(OkHttp) { install(WebSockets) }
@@ -67,6 +76,15 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     val zones: StateFlow<List<ZoneInfo>> = hub.incoming.filterIsInstance<Message.Zones>()
         .map { it.zones }.stateIn(viewModelScope, SharingStarted.Eagerly, Zones.defaults)
 
+    /** The standby logo for the dashboard tiles: fetched from the hub, decoded small. */
+    private val standbyImage: StateFlow<ImageBitmap?> = standby.mapLatest { info ->
+        if (info?.kind != StandbyInfo.Kind.IMAGE) return@mapLatest null
+        runCatching {
+            val bytes = client.get("${hubHttp()}${info.path}").bodyAsBytes()
+            withContext(Dispatchers.Default) { decodeSmall(bytes, 640)?.asImageBitmap() }
+        }.getOrNull()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private val _uploading = MutableStateFlow(false)
     val uploading: StateFlow<Boolean> = _uploading
 
@@ -81,9 +99,9 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
 
     val uiState: StateFlow<ControlUiState> = combine(
         combine(connected, connectionError, fleet, ::Triple),
-        standby, uploading, schedules, zones,
-    ) { (c, err, f), sb, up, sch, z ->
-        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, z)
+        standby, uploading, schedules, combine(zones, standbyImage, ::Pair),
+    ) { (c, err, f), sb, up, sch, (z, img) ->
+        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, z, img)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
 
     override fun send(target: Target, source: MediaSource, loop: Boolean) {
@@ -160,4 +178,14 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
         hub.stop()
         client.close()
     }
+}
+
+/** Decode an image no wider than [maxWidth] px: a logo can be a 4K PNG; a tile needs far less. */
+internal fun decodeSmall(bytes: ByteArray, maxWidth: Int): android.graphics.Bitmap? {
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2
+    return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
 }
