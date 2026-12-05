@@ -37,6 +37,10 @@ object Kiosk {
     fun isDeviceOwner(context: Context): Boolean =
         context.getSystemService(DevicePolicyManager::class.java)?.isDeviceOwnerApp(context.packageName) == true
 
+    /** Device admin: enough to put the box to sleep (display off). True for device owner too. */
+    fun isAdmin(context: Context): Boolean =
+        context.getSystemService(DevicePolicyManager::class.java)?.isAdminActive(admin(context)) == true
+
     /** Returns a short description of what was applied, for the status screen and logs. */
     fun apply(context: Context): List<String> {
         val dpm = context.getSystemService(DevicePolicyManager::class.java) ?: return listOf("no device policy service")
@@ -82,8 +86,13 @@ class KioskReleaseReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION) return
         val dpm = context.getSystemService(DevicePolicyManager::class.java) ?: return
-        if (!dpm.isDeviceOwnerApp(context.packageName)) return
         val admin = Kiosk.admin(context)
+        if (!dpm.isDeviceOwnerApp(context.packageName)) {
+            // Limited kiosk: only device admin to give up.
+            if (dpm.isAdminActive(admin)) dpm.removeActiveAdmin(admin)
+            Log.i("EvsKiosk", "device admin released")
+            return
+        }
         runCatching { dpm.clearPackagePersistentPreferredActivities(admin, context.packageName) }
         runCatching { dpm.setKeyguardDisabled(admin, false) }
         runCatching { dpm.setSystemUpdatePolicy(admin, null) }

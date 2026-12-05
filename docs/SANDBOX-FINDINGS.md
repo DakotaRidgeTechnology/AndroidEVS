@@ -78,6 +78,27 @@ Not tested here:
 * Not tested here: the systemd timer and `install-hub.sh --restore` on real Ubuntu (no
   systemd in this sandbox); the scripts ran against scratch directories instead.
 
+## Boxes that require a Google account (limited kiosk)
+
+The onn box would not finish setup without a Google account, so "Set up basic TV" isn't an
+option on it, and Android refuses device owner while an account is signed in.
+`provision-tv.sh` now falls back to a **limited kiosk** instead of stopping. Tested on the
+Google TV emulator, with the script seeing one signed-in account (through an adb wrapper):
+
+* It detected the account, explained the choice, and made the player device admin.
+* Player set as home screen; the Google TV launchers disabled on the next run.
+* Display off and on from the hub worked with device admin only (the box went to sleep,
+  then woke into the player).
+* `restore-tv.sh` released device admin. Handing the home screen back to the stock
+  launcher timed out on this emulator: its role service times out on every call under
+  software emulation (this worked on it earlier). restore now retries.
+* Also found and fixed: right after a refused `set-device-owner`, Android needs a few
+  seconds before the app can become device admin (retry added).
+
+Not tested: a real onn box with a real Google account; whether the onn lets you remove
+the account after setup (which would allow full kiosk); a reboot in limited kiosk (slow on
+this emulator).
+
 ## Not verifiable without hardware
 
 * **HDMI-CEC itself**: the emulator has no HDMI, so no CEC service. The code path up to

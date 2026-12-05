@@ -146,14 +146,28 @@ ffmpeg -i input.mov -vf scale=1920:-2 -c:v libx264 -crf 20 -preset slow -r 30 \
 
 Each box takes about five minutes.
 
-1. **Factory reset** the box (Settings → System → About → Reset), and on the setup
-   screen choose **Set up basic TV**. Don't sign in to a Google account: with no account
-   the Play Store can't install or update anything, and the player can take over as
-   device owner (kiosk mode).
+1. **Factory reset** the box (Settings → System → About → Reset) and go through setup.
+   If it offers **Set up basic TV**, take it. The onn boxes don't: they require a Google
+   account. Use one account made just for the screens (a new Gmail), not a personal one,
+   since it will sit on every box. Skip every optional step (apps, services, payment).
 2. Turn on developer access: Settings → System → About → click *Android TV OS build*
    7 times, then Settings → System → Developer options → **USB debugging** on. Note the
    box's IP address (Settings → Network & Internet).
-3. From a computer on the same network, in this repo:
+3. **Optional, for full kiosk:** remove the account again (Settings → Accounts & sign-in
+   → the account → Remove). If the box allows it, provisioning makes the player *device
+   owner* (full kiosk). If it doesn't, leave the account: provisioning sets up a
+   **limited kiosk** instead.
+
+   | | Full kiosk (no account) | Limited kiosk (account signed in) |
+   |---|---|---|
+   | Player is the home screen, Google TV home disabled | yes | yes |
+   | Displays on/off, schedules (HDMI-CEC) | yes | yes |
+   | Starts on boot, returns after a guest cast | yes | yes |
+   | De-bloat | yes | yes |
+   | System updates only 02:00–04:00 | yes | no: whenever Google pushes them |
+   | Policies re-applied by the player itself at every start | yes | no: re-run the script if something drifts |
+
+4. From a computer on the same network, in this repo:
    ```bash
    ./gradlew :tv-player:assembleDebug
    tools/provision-tv.sh 192.168.1.51 --name "Perimeter 1"
@@ -172,9 +186,9 @@ Each box takes about five minutes.
    * verifies the result and writes a report to `provision-reports/`, listing anything
      still enabled that isn't on the keep list. Send the first box's report back so
      the lists can be tuned for the onn firmware.
-4. Re-run the script after the first reboot: the stock home screen is only disabled
+5. Re-run the script after the first reboot: the stock home screen is only disabled
    once the player is confirmed as home. Running it again is always safe.
-5. On the tablet, tap **Edit layout**, tap the new TV (under *Unassigned*), name it and
+6. On the tablet, tap **Edit layout**, tap the new TV (under *Unassigned*), name it and
    pick its zone. Or give both when provisioning and skip this step:
    `tools/provision-tv.sh 192.168.1.58 --name "Perimeter 8" --zone perimeter`
 

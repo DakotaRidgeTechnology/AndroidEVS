@@ -179,7 +179,11 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
         // Installer hints stay small and only show when something needs attention.
         val hints = buildList {
             if (!connected) add("Looking for the hub at ${app.hubLocator.url()}")
-            if (!Kiosk.isDeviceOwner(app)) add("Kiosk mode off (run tools/provision-tv.sh)")
+            when {
+                Kiosk.isDeviceOwner(app) -> {}
+                Kiosk.isAdmin(app) -> add("Limited kiosk (an account is signed in on this box)")
+                else -> add("Kiosk mode off (run tools/provision-tv.sh)")
+            }
         }
         if (hints.isNotEmpty()) {
             Text(

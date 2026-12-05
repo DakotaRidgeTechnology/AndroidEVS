@@ -9,7 +9,7 @@ import android.util.Log
 /**
  * Turns the TV on and off through the box, over HDMI-CEC.
  *
- * Off: the box goes to sleep (device-owner lockNow). With CEC "power control" set to the TV
+ * Off: the box goes to sleep (device-admin lockNow). With CEC "power control" set to the TV
  * (provision-tv.sh does this), Android sends <Standby> to the TV as it sleeps.
  * On: [WakeActivity] (turnScreenOn) wakes the box; a wake lock with ACQUIRE_CAUSES_WAKEUP
  * is a fallback for older Android, where it still works (Android 14 ignores it for us). Waking a playback device makes
@@ -36,13 +36,13 @@ class DisplayPower(private val context: Context, private val onSleep: () -> Unit
         if (!pm.isInteractive) return
         onSleep() // stop video so nothing plays to a dark screen
         keepAlive.acquire()
-        if (Kiosk.isDeviceOwner(context)) {
-            dpm.lockNow()
+        if (Kiosk.isAdmin(context)) {
+            dpm.lockNow() // device admin is enough; device owner isn't needed for this
             Log.i(TAG, "display off: box asleep, CEC standby sent to TV")
         } else {
-            // Without device owner nothing ordinary can put the box to sleep.
+            // Without device admin nothing ordinary can put the box to sleep.
             keepAlive.release()
-            Log.w(TAG, "display off ignored: player is not device owner")
+            Log.w(TAG, "display off ignored: player is not device admin (run tools/provision-tv.sh)")
         }
     }
 

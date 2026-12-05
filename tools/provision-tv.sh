@@ -10,10 +10,12 @@
 #   --hub ws://h:8080/ws   Hub address, if mDNS discovery isn't available
 #   --dry-run              Show what would change; change nothing
 #   --keep-wifi            Leave Wi-Fi on (default: off when the box has a wired connection)
-#   --no-owner             Skip device-owner (kiosk) setup
+#   --no-owner             Limited kiosk only, even when full kiosk is possible
 #
-# Before running: factory reset, choose "Set up basic TV" (no Google account), then
-# turn on Developer options -> USB debugging / Network debugging.
+# Before running: factory reset and set up the box (choose "Set up basic TV" if offered;
+# the onn boxes require a Google account instead: use one made for the screens), then
+# turn on Developer options -> USB debugging. With an account signed in you get limited
+# kiosk; remove the account first for full kiosk (see README).
 # Safe to run again: every step checks the current state first.
 set -euo pipefail
 
@@ -75,29 +77,53 @@ fi
 do_ a shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
 do_ a shell cmd package compile -m speed -f "$PKG" >/dev/null && echo "   compiled ahead of time for fast start"
 
-say "Kiosk (device owner)"
-if [ "$OWNER" = 1 ]; then
-  if sh dpm list-owners 2>/dev/null | has "$PKG"; then
-    echo "   already device owner"
-  elif [ "$DRY" = 1 ]; then
-    echo "   would: dpm set-device-owner $ADMIN"
-  elif ! a shell dpm set-device-owner "$ADMIN"; then
-    cat <<MSG
-   Could not make the player device owner. Usually this means a Google account is
-   signed in. Factory reset the box, choose "Set up basic TV", and run this again,
-   or re-run with --no-owner to skip kiosk mode.
+say "Kiosk"
+# Full kiosk = device owner, which Android only allows with no accounts on the box. The
+# onn boxes insist on a Google account during setup; if it's still there, fall back to a
+# limited kiosk (player is home screen + device admin for display power), which needs none.
+accounts="$(sh dumpsys account | sed -n 's/^ *Accounts: *\([0-9]*\).*/\1/p' | head -1)"
+MODE=limited
+if sh dpm list-owners 2>/dev/null | has "$PKG"; then
+  echo "   full kiosk: already device owner"; MODE=owner
+elif [ "$OWNER" = 0 ]; then
+  echo "   --no-owner: limited kiosk"
+elif [ "${accounts:-0}" != 0 ]; then
+  cat <<MSG
+   $accounts account(s) signed in, so full kiosk (device owner) isn't possible:
+   using limited kiosk. For full kiosk, remove the account on the box (Settings ->
+   Accounts & sign-in -> the account -> Remove) and run this script again.
 MSG
-    exit 1
+elif [ "$DRY" = 1 ]; then
+  echo "   would: dpm set-device-owner $ADMIN"; MODE=owner
+elif a shell dpm set-device-owner "$ADMIN"; then
+  echo "   full kiosk: player is device owner"; MODE=owner
+else
+  echo "   device owner refused (see above): using limited kiosk"
+fi
+if [ "$MODE" = limited ]; then
+  if sh dumpsys device_policy | grep -qF "$ADMIN:"; then
+    echo "   player is device admin (display power)"
+  else
+    # Right after a refused set-device-owner, Android is still removing the half-made
+    # admin for a few seconds, so retry.
+    for try in 1 2 3 4 5 6; do
+      if do_ a shell dpm set-active-admin "$ADMIN" >/dev/null 2>&1; then echo "   player ${VERB}device admin (display power)"; break; fi
+      [ "$try" = 6 ] && { echo "   could not make the player device admin: display on/off won't work"; break; }
+      sleep 3
+    done
   fi
+  echo "   limited kiosk: no update window, no lock-task; the stock home screen is disabled below"
 fi
 
 say "Home screen"
-if [ "$OWNER" = 1 ]; then
-  if sh cmd role get-role-holders --user 0 android.app.role.HOME | has "$PKG"; then
-    echo "   player already holds the HOME role"
-  else
-    do_ a shell cmd role add-role-holder --user 0 android.app.role.HOME "$PKG" && echo "   player ${VERB}set as home screen"
-  fi
+if sh cmd role get-role-holders --user 0 android.app.role.HOME | has "$PKG"; then
+  echo "   player already holds the HOME role"
+else
+  for try in 1 2 3; do
+    if do_ a shell cmd role add-role-holder --user 0 android.app.role.HOME "$PKG" >/dev/null 2>&1; then echo "   player ${VERB}set as home screen"; break; fi
+    [ "$try" = 3 ] && echo "   could not set the player as home screen; re-run this script"
+    sleep 5
+  done
 fi
 
 say "Settings: always on, no screensaver, fast"
@@ -191,8 +217,9 @@ check() { if eval "$2"; then echo "   ok   $1"; else echo "   FAIL $1"; fail=1; 
 if [ "$DRY" = 0 ]; then
   sleep 3
   check "player installed" "sh pm path $PKG | has apk"
-  [ "$OWNER" = 1 ] && check "player is device owner" "sh dpm list-owners | has $PKG"
-  [ "$OWNER" = 1 ] && check "player holds the HOME role" "sh cmd role get-role-holders --user 0 android.app.role.HOME | has $PKG"
+  [ "$MODE" = owner ] && check "player is device owner" "sh dpm list-owners | has $PKG"
+  [ "$MODE" = limited ] && check "player is device admin" "sh dumpsys device_policy | grep -qF '$ADMIN:'"
+  check "player holds the HOME role" "sh cmd role get-role-holders --user 0 android.app.role.HOME | has $PKG"
   check "Chromecast built-in present and enabled" "sh pm list packages -e | has package:com.google.android.apps.mediashell"
   sh service check hdmi_control | has "not found" || check "HDMI-CEC on" "[ \"\$(sh settings get global hdmi_control_enabled)\" != 0 ]"
   check "screensaver off" "[ \"\$(sh settings get secure screensaver_enabled)\" = 0 ]"
