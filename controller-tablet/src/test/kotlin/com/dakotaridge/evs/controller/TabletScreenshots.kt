@@ -10,7 +10,7 @@ import com.dakotaridge.evs.protocol.PlaybackState
 import com.dakotaridge.evs.protocol.StandbyInfo
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvStatus
-import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.Zones
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
@@ -35,7 +35,11 @@ class TabletScreenshots {
         override fun send(target: Target, source: MediaSource, loop: Boolean) {}
         override fun move(fromTvId: String, to: Target, stopSource: Boolean) {}
         override fun stop(target: Target) {}
-        override fun assign(tvId: String, name: String, zone: Zone?) {}
+        override fun assign(tvId: String, name: String, zone: String?) {}
+        override fun saveZones(zones: List<com.dakotaridge.evs.protocol.ZoneInfo>) {}
+        override fun arrange(zone: String?, tvIds: List<String>) {}
+        override fun forget(tvId: String) {}
+        override fun identify(tvId: String) {}
         override fun uploadStandby(uri: Uri) {}
         override fun resetStandby() {}
         override fun setHubAddress(url: String?) {}
@@ -45,24 +49,25 @@ class TabletScreenshots {
 
     private val reel = MediaSource.HubFile("reel.mp4", title = "Spring product reel.mp4")
     private val office = (1..7).map {
-        TvStatus("perim-$it", "Perimeter $it", Zone.PERIMETER, online = true, model = "onn 4K Pro",
+        TvStatus("perim-$it", "Perimeter $it", Zones.PERIMETER, online = true, model = "onn 4K Pro",
             playback = PlaybackState(reel, playing = true, positionMs = 12_000))
     } + listOf(
-        TvStatus("front", "Front desk", Zone.FRONT_DESK, online = true, model = "onn 4K Pro"),
+        TvStatus("front", "Front desk", Zones.FRONT_DESK, online = true, model = "onn 4K Pro"),
         // Display put to sleep over HDMI-CEC (e.g. by the evening schedule).
-        TvStatus("front-2", "Lobby", Zone.FRONT_DESK, online = true, model = "onn 4K Pro",
+        TvStatus("front-2", "Lobby", Zones.FRONT_DESK, online = true, model = "onn 4K Pro",
             playback = PlaybackState(displayOn = false)),
-        TvStatus("conf", "Conference room", Zone.CONFERENCE_ROOM, online = true, model = "onn 4K Pro",
+        TvStatus("conf", "Conference room", Zones.CONFERENCE_ROOM, online = true, model = "onn 4K Pro",
             playback = PlaybackState(externalActivity = "Guest casting (Chromecast)")),
         TvStatus("new", "New TV 7f3a", null, online = true, model = "onn 4K Pro"),
     )
     private val logo = StandbyInfo("0323bff2749f62a1", StandbyInfo.Kind.IMAGE, "image/png", 31_062, "acme-logo.png")
     private val connected = ControlUiState(true, null, "ws://192.168.1.10:8080/ws", office, logo)
 
-    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false) {
+    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false, editing: Boolean = false, editTv: String? = null) {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                ControlScreen(state, noActions, mutableStateOf(input), initialSelected = selected, openMenuFor = menuFor, schedulesOpen = mutableStateOf(schedules))
+                ControlScreen(state, noActions, mutableStateOf(input), initialSelected = selected, openMenuFor = menuFor, schedulesOpen = mutableStateOf(schedules),
+                    editing = mutableStateOf(editing), editTvInitially = editTv)
             }
         }
         compose.waitForIdle()
@@ -86,9 +91,17 @@ class TabletScreenshots {
     @Test fun displaySchedule() = shot(
         "tablet-5-display-schedule",
         connected.copy(schedules = listOf(
-            defaultSchedule(Zone.PERIMETER).copy(enabled = true, onAt = "07:30", offAt = "18:30"),
-            defaultSchedule(Zone.FRONT_DESK).copy(enabled = true, onAt = "07:00", offAt = "19:00", days = setOf(1, 2, 3, 4, 5, 6)),
+            defaultSchedule(Zones.PERIMETER).copy(enabled = true, onAt = "07:30", offAt = "18:30"),
+            defaultSchedule(Zones.FRONT_DESK).copy(enabled = true, onAt = "07:00", offAt = "19:00", days = setOf(1, 2, 3, 4, 5, 6)),
         )),
         schedules = true,
     )
+
+    /** Edit layout with a zone added by the client ("Break room", still empty). */
+    private val edited = connected.copy(zones = com.dakotaridge.evs.protocol.Zones.defaults +
+        com.dakotaridge.evs.protocol.ZoneInfo("break_room", "Break room"))
+
+    @Test fun editLayout() = shot("tablet-6-edit-layout", edited, editing = true)
+
+    @Test fun editTv() = shot("tablet-7-edit-tv", edited, editing = true, editTv = "new")
 }

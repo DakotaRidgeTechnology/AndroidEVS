@@ -9,7 +9,8 @@ import com.dakotaridge.evs.protocol.StandbyInfo
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvHello
 import com.dakotaridge.evs.protocol.TvStatus
-import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.ZoneInfo
+import com.dakotaridge.evs.protocol.Zones
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -25,13 +26,27 @@ object MonotonicClock {
     fun now(): Long = epochAtStart + (System.nanoTime() - nanosAtStart) / 1_000_000
 }
 
+/** "Perimeter 2" before "Perimeter 10": numbers in names compare as numbers. */
+internal val naturalOrder: Comparator<String> = Comparator { a, b ->
+    val chunk = Regex("\\d+|\\D+")
+    val x = chunk.findAll(a.lowercase()).map { it.value }.toList()
+    val y = chunk.findAll(b.lowercase()).map { it.value }.toList()
+    for (i in 0 until minOf(x.size, y.size)) {
+        val (p, q) = x[i] to y[i]
+        val c = if (p[0].isDigit() && q[0].isDigit()) p.toBigInteger().compareTo(q.toBigInteger()) else p.compareTo(q)
+        if (c != 0) return@Comparator c
+    }
+    x.size - y.size
+}
+
 /** Something the hub can send messages to: a connected TV or controller. */
 fun interface Peer {
     fun send(message: Message)
 }
 
+/** What the hub remembers about a TV. Old files (name + zone only) still load. */
 @Serializable
-data class Assignment(val name: String, val zone: Zone?)
+data class Assignment(val name: String, val zone: String?, val position: Int = 0)
 
 /**
  * The hub's state: which TVs exist, what they are playing, and who is watching.
@@ -40,6 +55,7 @@ data class Assignment(val name: String, val zone: Zone?)
 class Fleet(
     private val assignmentsFile: File? = null,
     private val schedulesFile: File? = assignmentsFile?.let { File(it.parentFile, "power-schedules.json") },
+    private val zonesFile: File? = assignmentsFile?.let { File(it.parentFile, "zones.json") },
     private val clock: () -> Long = MonotonicClock::now,
     /** How far ahead a synced start is scheduled, so every TV can buffer first. */
     private val syncLeadMs: Long = 2_000,
@@ -47,6 +63,12 @@ class Fleet(
     private class TvEntry(var status: TvStatus, var peer: Peer?, var lastSeen: Long)
 
     private val tvs = LinkedHashMap<String, TvEntry>()
+
+    /** The zones, in display order; edited from the tablet, persisted. */
+    var zones: List<ZoneInfo> = zonesFile?.takeIf { it.exists() }?.let {
+        runCatching { EvsJson.decodeFromString(ListSerializer(ZoneInfo.serializer()), it.readText()) }.getOrNull()
+    } ?: Zones.defaults
+        private set
 
     /** Display power schedules; persisted and pushed to controllers. */
     var schedules: List<PowerSchedule> = schedulesFile?.takeIf { it.exists() }?.let {
@@ -70,7 +92,7 @@ class Fleet(
         assignmentsFile?.takeIf { it.exists() }?.let { file ->
             assignments += EvsJson.decodeFromString(assignmentsSerializer, file.readText())
             for ((id, a) in assignments) {
-                tvs[id] = TvEntry(TvStatus(id, a.name, a.zone, online = false), null, 0)
+                tvs[id] = TvEntry(TvStatus(id, a.name, a.zone, online = false, position = a.position), null, 0)
             }
         }
     }
@@ -78,19 +100,31 @@ class Fleet(
     fun now(): Long = clock()
 
     @Synchronized
-    fun snapshot(): List<TvStatus> =
-        tvs.values.map { it.status }.sortedWith(compareBy({ it.zone?.ordinal ?: Int.MAX_VALUE }, { it.name }))
+    fun snapshot(): List<TvStatus> {
+        val zoneOrder = zones.withIndex().associate { (i, z) -> z.id to i }
+        return tvs.values.map { it.status }
+            .sortedWith(compareBy<TvStatus>({ zoneOrder[it.zone] ?: Int.MAX_VALUE }, { it.position }).then(compareBy(naturalOrder) { it.name }))
+    }
 
     @Synchronized
     fun tvConnected(hello: TvHello, peer: Peer) {
-        val a = assignments[hello.deviceId]
+        var a = assignments[hello.deviceId]
+        val suggested = hello.suggestedName?.trim()?.ifEmpty { null }
+        if (a == null && suggested != null) {
+            // Name and zone given when the box was provisioned: a new display sets itself up.
+            val zone = hello.suggestedZone?.let(::findZone)?.id
+            a = Assignment(suggested, zone, endOf(zone))
+            assignments[hello.deviceId] = a
+            saveAssignments()
+        }
         val prev = tvs[hello.deviceId]?.status
         val status = TvStatus(
             tvId = hello.deviceId,
-            name = a?.name ?: prev?.name ?: "New TV ${hello.deviceId.takeLast(4)}",
+            name = a?.name ?: prev?.name ?: newName(hello.deviceId),
             zone = a?.zone,
             online = true,
             model = hello.model,
+            position = a?.position ?: Int.MAX_VALUE,
         )
         tvs[hello.deviceId] = TvEntry(status, peer, now())
         peer.send(Message.Standby(standby))
@@ -132,6 +166,7 @@ class Fleet(
     @Synchronized
     fun controllerConnected(peer: Peer) {
         controllers += peer
+        peer.send(Message.Zones(zones))
         peer.send(Message.Fleet(snapshot()))
         peer.send(Message.Standby(standby))
         peer.send(Message.Schedules(schedules))
@@ -175,16 +210,54 @@ class Fleet(
             is Message.SetSchedules -> {
                 val bad = msg.schedules.firstOrNull { PowerScheduler.parse(it.onAt) == null || PowerScheduler.parse(it.offAt) == null }
                 if (bad != null) return "Times must be HH:mm (got ${bad.onAt} / ${bad.offAt})"
-                schedules = msg.schedules
-                schedulesFile?.let { f -> f.parentFile?.mkdirs(); f.writeText(EvsJson.encodeToString(ListSerializer(PowerSchedule.serializer()), schedules)) }
-                controllers.forEach { it.send(Message.Schedules(schedules)) }
+                setSchedules(msg.schedules)
             }
             is Message.AssignTv -> {
                 val entry = tvs[msg.tvId] ?: return "Unknown TV ${msg.tvId}"
-                assignments[msg.tvId] = Assignment(msg.name, msg.zone)
-                entry.status = entry.status.copy(name = msg.name, zone = msg.zone)
+                val name = msg.name.trim().ifEmpty { return "A TV needs a name" }
+                if (msg.zone != null && zones.none { it.id == msg.zone }) return "Unknown zone ${msg.zone}"
+                val position = if (entry.status.zone == msg.zone) entry.status.position else endOf(msg.zone)
+                place(msg.tvId, Assignment(name, msg.zone, position))
                 saveAssignments()
                 broadcastFleet()
+            }
+            is Message.SaveZones -> {
+                val z = msg.zones.map { it.copy(id = it.id.trim(), name = it.name.trim()) }
+                if (z.any { it.id.isEmpty() || it.name.isEmpty() }) return "Every zone needs a name"
+                if (z.map { it.id }.toSet().size != z.size) return "Two zones have the same id"
+                if (z.map { it.name.lowercase() }.toSet().size != z.size) return "Two zones have the same name"
+                val gone = zones.map { it.id }.toSet() - z.map { it.id }.toSet()
+                zones = z
+                zonesFile?.let { writeAtomically(it, EvsJson.encodeToString(ListSerializer(ZoneInfo.serializer()), z)) }
+                // TVs in a deleted zone become unassigned, after any already unassigned.
+                tvs.values.filter { it.status.zone in gone }.sortedBy { it.status.position }.forEach {
+                    place(it.status.tvId, Assignment(it.status.name, null, endOf(null)))
+                }
+                saveAssignments()
+                if (gone.isNotEmpty()) setSchedules(schedules.filterNot { (it.target as? Target.InZone)?.zone in gone })
+                controllers.forEach { it.send(Message.Zones(zones)) }
+                broadcastFleet()
+            }
+            is Message.ArrangeZone -> {
+                if (msg.zone != null && zones.none { it.id == msg.zone }) return "Unknown zone ${msg.zone}"
+                msg.tvIds.firstOrNull { it !in tvs }?.let { return "Unknown TV $it" }
+                if (msg.tvIds.toSet().size != msg.tvIds.size) return "A TV is listed twice"
+                msg.tvIds.forEachIndexed { i, id -> place(id, Assignment(tvs[id]!!.status.name, msg.zone, i)) }
+                saveAssignments()
+                broadcastFleet()
+            }
+            is Message.ForgetTv -> {
+                val entry = tvs[msg.tvId] ?: return "Unknown TV ${msg.tvId}"
+                assignments -= msg.tvId
+                if (entry.peer == null) tvs -= msg.tvId
+                else entry.status = entry.status.copy(name = newName(msg.tvId), zone = null, position = Int.MAX_VALUE)
+                saveAssignments()
+                broadcastFleet()
+            }
+            is Message.Identify -> {
+                val entry = tvs[msg.tvId] ?: return "Unknown TV ${msg.tvId}"
+                val peer = entry.peer ?: return "${entry.status.name} is offline"
+                peer.send(Message.ShowIdentity(entry.status.name, entry.status.zone?.let { findZone(it)?.name }))
             }
             else -> return "Not a controller command: ${msg::class.simpleName}"
         }
@@ -199,6 +272,35 @@ class Fleet(
         return ids.size
     }
 
+    /** A zone by id or (case-insensitive) name. */
+    @Synchronized
+    fun findZone(idOrName: String): ZoneInfo? =
+        zones.firstOrNull { it.id == idOrName } ?: zones.firstOrNull { it.name.equals(idOrName.trim(), ignoreCase = true) }
+
+    private fun newName(tvId: String) = "New TV ${tvId.takeLast(4)}"
+
+    /** The position after the last TV in [zone]. */
+    private fun endOf(zone: String?): Int =
+        (tvs.values.filter { it.status.zone == zone && it.status.position != Int.MAX_VALUE }.maxOfOrNull { it.status.position } ?: -1) + 1
+
+    private fun place(tvId: String, a: Assignment) {
+        assignments[tvId] = a
+        tvs[tvId]?.let { it.status = it.status.copy(name = a.name, zone = a.zone, position = a.position) }
+    }
+
+    private fun setSchedules(list: List<PowerSchedule>) {
+        schedules = list
+        schedulesFile?.let { writeAtomically(it, EvsJson.encodeToString(ListSerializer(PowerSchedule.serializer()), list)) }
+        controllers.forEach { it.send(Message.Schedules(list)) }
+    }
+
+    private fun writeAtomically(file: File, text: String) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(text)
+        tmp.renameTo(file)
+    }
+
     private fun online(ids: List<String>): List<String>? =
         ids.filter { tvs[it]?.peer != null }.ifEmpty { null }
 
@@ -211,10 +313,6 @@ class Fleet(
     }
 
     private fun saveAssignments() {
-        val file = assignmentsFile ?: return
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(EvsJson.encodeToString(assignmentsSerializer, assignments))
-        tmp.renameTo(file)
+        writeAtomically(assignmentsFile ?: return, EvsJson.encodeToString(assignmentsSerializer, assignments))
     }
 }

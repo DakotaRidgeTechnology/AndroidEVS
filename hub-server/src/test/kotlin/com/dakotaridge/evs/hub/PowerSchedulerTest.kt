@@ -2,14 +2,14 @@ package com.dakotaridge.evs.hub
 
 import com.dakotaridge.evs.protocol.PowerSchedule
 import com.dakotaridge.evs.protocol.Target
-import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.Zones
 import java.time.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class PowerSchedulerTest {
-    private val perimeter = PowerSchedule("perim", Target.InZone(Zone.PERIMETER), onAt = "07:30", offAt = "18:30")
+    private val perimeter = PowerSchedule("perim", Target.InZone(Zones.PERIMETER), onAt = "07:30", offAt = "18:30")
     // 2026-12-07 is a Monday; 2026-12-12 a Saturday.
     private fun at(day: Int, h: Int, m: Int) = LocalDateTime.of(2026, 12, day, h, m)
 

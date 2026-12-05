@@ -19,16 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dakotaridge.evs.protocol.PowerSchedule
 import com.dakotaridge.evs.protocol.Target
-import com.dakotaridge.evs.protocol.Zone
 
-private val zones = listOf(Zone.PERIMETER, Zone.FRONT_DESK, Zone.CONFERENCE_ROOM)
 private val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
 private val hhmm = Regex("""([01]\d|2[0-3]):[0-5]\d""")
 
-internal fun zoneScheduleId(zone: Zone) = "zone-${zone.name.lowercase()}"
+internal fun zoneScheduleId(zone: String) = "zone-$zone"
 
 /** The default the dialog offers for a zone with no schedule yet: off, weekday business hours. */
-internal fun defaultSchedule(zone: Zone) =
+internal fun defaultSchedule(zone: String) =
     PowerSchedule(zoneScheduleId(zone), Target.InZone(zone), onAt = "07:30", offAt = "18:00", enabled = false)
 
 /**
@@ -36,8 +34,10 @@ internal fun defaultSchedule(zone: Zone) =
  * (TV standby) over HDMI-CEC at these times, by the hub's clock.
  */
 @Composable
-fun SchedulesDialog(current: List<PowerSchedule>, actions: ControlActions, onClose: () -> Unit) {
-    val rows = remember(current) {
+fun SchedulesDialog(state: ControlUiState, actions: ControlActions, onClose: () -> Unit) {
+    val current = state.schedules
+    val zones = state.zones.map { it.id }
+    val rows = remember(current, zones) {
         mutableStateListOf(*zones.map { z -> current.firstOrNull { it.id == zoneScheduleId(z) } ?: defaultSchedule(z) }.toTypedArray())
     }
     val valid = rows.all { !it.enabled || (hhmm.matches(it.onAt) && hhmm.matches(it.offAt) && it.days.isNotEmpty()) }
@@ -51,7 +51,7 @@ fun SchedulesDialog(current: List<PowerSchedule>, actions: ControlActions, onClo
                     val zone = (s.target as Target.InZone).zone
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Checkbox(s.enabled, { rows[i] = s.copy(enabled = it) })
-                        Text(zone.label, Modifier.width(140.dp))
+                        Text(state.zoneName(zone), Modifier.width(140.dp), maxLines = 2)
                         OutlinedTextField(s.onAt, { rows[i] = s.copy(onAt = it.trim()) }, Modifier.width(110.dp),
                             label = { Text("On") }, singleLine = true, isError = s.enabled && !hhmm.matches(s.onAt), enabled = s.enabled)
                         OutlinedTextField(s.offAt, { rows[i] = s.copy(offAt = it.trim()) }, Modifier.width(110.dp),

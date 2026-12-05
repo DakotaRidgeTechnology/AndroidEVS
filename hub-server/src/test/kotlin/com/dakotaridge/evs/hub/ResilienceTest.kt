@@ -7,7 +7,7 @@ import com.dakotaridge.evs.protocol.PlaybackState
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvHello
 import com.dakotaridge.evs.protocol.TvStatus
-import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.Zones
 import com.dakotaridge.evs.protocol.fleetView
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -80,10 +80,10 @@ class ResilienceTest {
         val tvs = (1..9).map { FakeTv("tv$it") }
         val tablet = FakeTablet()
         eventually("9 TVs online") { tablet.fleet.count { it.online } == 9 }
-        (1..7).forEach { tablet.conn.send(Message.AssignTv("tv$it", "Perimeter $it", Zone.PERIMETER)) }
-        tablet.conn.send(Message.AssignTv("tv8", "Front desk", Zone.FRONT_DESK))
-        tablet.conn.send(Message.AssignTv("tv9", "Conference room", Zone.CONFERENCE_ROOM))
-        eventually("zones assigned") { tablet.fleet.count { it.zone == Zone.PERIMETER } == 7 }
+        (1..7).forEach { tablet.conn.send(Message.AssignTv("tv$it", "Perimeter $it", Zones.PERIMETER)) }
+        tablet.conn.send(Message.AssignTv("tv8", "Front desk", Zones.FRONT_DESK))
+        tablet.conn.send(Message.AssignTv("tv9", "Conference room", Zones.CONFERENCE_ROOM))
+        eventually("zones assigned") { tablet.fleet.count { it.zone == Zones.PERIMETER } == 7 }
 
         // Clock sync over the real socket: on one machine every TV should agree within a few ms.
         eventually("clocks synced") { tvs.all { it.conn.clock.isReady } }
@@ -91,7 +91,7 @@ class ResilienceTest {
         assertTrue(offsets.max() - offsets.min() <= 5, "clock offsets $offsets")
 
         // One synced send reaches exactly the 7 perimeter TVs with the same start instant.
-        tablet.conn.send(Message.SendContent(Target.InZone(Zone.PERIMETER), MediaSource.HubFile("reel.mp4"), loop = true))
+        tablet.conn.send(Message.SendContent(Target.InZone(Zones.PERIMETER), MediaSource.HubFile("reel.mp4"), loop = true))
         eventually("perimeter got Play") { tvs.take(7).all { it.plays.size == 1 } }
         assertEquals(1, tvs.take(7).map { it.plays.single().startAtHubMs }.distinct().size)
         assertTrue(tvs.drop(7).all { it.plays.isEmpty() })
@@ -106,7 +106,7 @@ class ResilienceTest {
         val restartedAt = System.currentTimeMillis()
         eventually("all 9 back after restart") { tablet.fleet.count { it.online } == 9 }
         println("all 9 TVs back ${System.currentTimeMillis() - restartedAt} ms after hub restart")
-        assertEquals(7, tablet.fleet.count { it.zone == Zone.PERIMETER })
+        assertEquals(7, tablet.fleet.count { it.zone == Zones.PERIMETER })
         assertTrue(tvs.take(7).all { it.plays.size == 1 } && tvs.drop(7).all { it.plays.isEmpty() },
             "a queued command leaked through the restart")
 

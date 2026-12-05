@@ -98,4 +98,7 @@ class HubConnection(
         job?.cancel(); job = null
         _connected.value = false
     }
+
+    /** Drop the link and connect again at once, e.g. so the hub sees a changed [hello]. */
+    fun reconnect() { stop(); start() }
 }

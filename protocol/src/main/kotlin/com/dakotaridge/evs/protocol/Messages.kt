@@ -45,8 +45,32 @@ sealed interface Message {
     @Serializable @SerialName("set_schedules")
     data class SetSchedules(val schedules: List<PowerSchedule>) : Message
 
+    /** Rename a TV and put it in a zone (null: unassigned), at the end of that zone. */
     @Serializable @SerialName("assign_tv")
-    data class AssignTv(val tvId: String, val name: String, val zone: Zone?) : Message
+    data class AssignTv(val tvId: String, val name: String, val zone: String?) : Message
+
+    // ---- controller -> hub: editing the setup ----
+    /**
+     * Replace the zone list: add, rename, reorder or delete zones. TVs in a deleted zone
+     * become unassigned and its schedule is dropped.
+     */
+    @Serializable @SerialName("save_zones")
+    data class SaveZones(val zones: List<ZoneInfo>) : Message
+
+    /** Put exactly these TVs, in this order, in [zone] (null: unassigned). Others keep their place. */
+    @Serializable @SerialName("arrange_zone")
+    data class ArrangeZone(val zone: String?, val tvIds: List<String>) : Message
+
+    /**
+     * Remove a TV from the setup. An offline TV disappears; one still plugged in comes back
+     * as a new, unassigned TV the next time it connects.
+     */
+    @Serializable @SerialName("forget_tv")
+    data class ForgetTv(val tvId: String) : Message
+
+    /** Show the TV's name in large type on its screen for a few seconds, to find it in the room. */
+    @Serializable @SerialName("identify")
+    data class Identify(val tvId: String) : Message
 
     // ---- hub -> TV ----
     /** Start [source] at [startPositionMs] when the hub clock reads [startAtHubMs]. */
@@ -61,6 +85,10 @@ sealed interface Message {
     @Serializable @SerialName("stop_playback")
     data object StopPlayback : Message
 
+    /** Show this TV's [name] and [zone] over everything for [seconds]. */
+    @Serializable @SerialName("show_identity")
+    data class ShowIdentity(val name: String, val zone: String?, val seconds: Int = 10) : Message
+
     /** Wake (TV on, input switched to the box) or sleep (TV standby). */
     @Serializable @SerialName("power")
     data class Power(val on: Boolean) : Message
@@ -71,6 +99,10 @@ sealed interface Message {
 
     @Serializable @SerialName("schedules")
     data class Schedules(val schedules: List<PowerSchedule>) : Message
+
+    /** The zone list, in display order. Sent on connect and whenever it changes. */
+    @Serializable @SerialName("zones")
+    data class Zones(val zones: List<ZoneInfo>) : Message
 
     // ---- hub -> TVs and controllers ----
     /** The current standby screen; null means the built-in default. Sent on connect and on change. */

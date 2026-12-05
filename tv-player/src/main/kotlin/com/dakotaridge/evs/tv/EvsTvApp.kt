@@ -20,6 +20,8 @@ import io.ktor.utils.io.jvm.javaio.copyTo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +34,20 @@ class EvsTvApp : Application() {
     lateinit var engine: PlaybackEngine
     lateinit var player: ExoPlayer
     lateinit var power: DisplayPower
+    /** Set by the tablet's "Identify": this TV's name, shown big for a few seconds. */
+    val identity = MutableStateFlow<Message.ShowIdentity?>(null)
+    /** Name and zone given at provisioning (`--name`, `--zone`); offered to the hub. */
+    private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
+
+    /** Store the provisioning name/zone; reconnects so the hub hears them. */
+    fun setSuggestedPlacement(name: String?, zone: String?) {
+        if (name == null && zone == null) return
+        setup.edit().apply {
+            name?.let { putString("name", it) }
+            zone?.let { putString("zone", it) }
+        }.commit()
+        hub.reconnect()
+    }
     var kioskStatus: List<String> = emptyList()
         private set
     lateinit var standbyCache: StandbyCache
@@ -57,7 +73,13 @@ class EvsTvApp : Application() {
         hub = HubConnection(
             client = http,
             url = hubLocator::url,
-            hello = { Message.TvConnect(TvHello(deviceId, "${Build.MANUFACTURER} ${Build.MODEL}", version)) },
+            hello = {
+                Message.TvConnect(TvHello(
+                    deviceId, "${Build.MANUFACTURER} ${Build.MODEL}", version,
+                    suggestedName = setup.getString("name", null),
+                    suggestedZone = setup.getString("zone", null),
+                ))
+            },
             scope = scope,
             now = SystemClock::elapsedRealtime,
         )
@@ -66,6 +88,13 @@ class EvsTvApp : Application() {
         engine = PlaybackEngine(player, hub, hubLocator, scope, displayOn = { power.isOn })
         hub.start()
         engine.start()
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.ShowIdentity>().collectLatest { msg ->
+                identity.value = msg
+                delay(msg.seconds * 1_000L)
+                identity.value = null
+            }
+        }
         scope.launch {
             hub.incoming.filterIsInstance<Message.Power>().collect { power.set(it.on) }
         }

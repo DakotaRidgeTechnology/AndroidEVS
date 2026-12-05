@@ -9,6 +9,14 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextAlign
+import com.dakotaridge.evs.protocol.ZoneInfo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,16 +62,12 @@ import com.dakotaridge.evs.protocol.ContentParser
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvStatus
-import com.dakotaridge.evs.protocol.Zone
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-// Perimeter first: it is the showcase and has 7 of the 9 screens.
-private val zoneOrder = listOf(Zone.PERIMETER, Zone.FRONT_DESK, Zone.CONFERENCE_ROOM)
-
 /**
- * The tablet's one screen. [initialSelected] and [openMenuFor] exist so screenshots can
- * show a selection or an open TV menu; the app leaves them empty.
+ * The tablet's one screen. [initialSelected], [openMenuFor] and the open-dialog states exist
+ * so screenshots can show them; the app leaves them at their defaults.
  */
 @Composable
 fun ControlScreen(
@@ -74,11 +78,14 @@ fun ControlScreen(
     initialSelected: Set<String> = emptySet(),
     openMenuFor: String? = null,
     schedulesOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
+    editing: MutableState<Boolean> = remember { mutableStateOf(false) },
+    editTvInitially: String? = null,
 ) {
     val fleet = state.fleet
     val connected = state.connected
     var selected by remember { mutableStateOf(initialSelected) }
     var loop by remember { mutableStateOf(true) }
+    var editTv by remember { mutableStateOf(editTvInitially) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { messages.collect { snackbar.showSnackbar(it) } }
 
@@ -87,7 +94,7 @@ fun ControlScreen(
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 16.dp, vertical = 8.dp).fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("EVS Control", style = MaterialTheme.typography.headlineMedium)
+                Text(if (editing.value) "Edit layout" else "EVS Control", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.width(16.dp))
                 StatusDot(connected)
                 Text(
@@ -96,75 +103,95 @@ fun ControlScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { schedulesOpen.value = true }) { Text("Display schedule…") }
-                HubAddressButton(state.hubUrl, actions)
+                if (editing.value) {
+                    Button(onClick = { editing.value = false }) { Text("Done") }
+                } else {
+                    TextButton(onClick = { schedulesOpen.value = true }) { Text("Display schedule…") }
+                    TextButton(onClick = { editing.value = true; selected = emptySet() }) { Text("Edit layout") }
+                    HubAddressButton(state.hubUrl, actions)
+                }
             }
             Spacer(Modifier.height(4.dp))
 
-            // ---- What to show ----
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = input.value,
-                    onValueChange = { input.value = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    label = { Text("YouTube link, video URL, web page, or hub file (e.g. reel.mp4)") },
-                    supportingText = { Text(parsed?.let { describe(it) } ?: "Paste or share a link") },
-                )
-                Spacer(Modifier.width(8.dp))
-                Checkbox(checked = loop, onCheckedChange = { loop = it })
-                Text("Loop")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                zoneOrder.forEach { zone ->
-                    Button(enabled = parsed != null, onClick = { actions.send(Target.InZone(zone), parsed!!, loop) }) {
-                        Text("Show on ${zone.label}")
+            if (editing.value) {
+                EditBar(state, actions)
+            } else {
+                // ---- What to show ----
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = input.value,
+                        onValueChange = { input.value = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("YouTube link, video URL, web page, or hub file (e.g. reel.mp4)") },
+                        supportingText = { Text(parsed?.let { describe(it) } ?: "Paste or share a link") },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Checkbox(checked = loop, onCheckedChange = { loop = it })
+                    Text("Loop")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    state.zones.filter { z -> fleet.any { it.zone == z.id } }.forEach { zone ->
+                        Button(enabled = parsed != null, onClick = { actions.send(Target.InZone(zone.id), parsed!!, loop) }) {
+                            Text("Show on ${zone.name}")
+                        }
                     }
+                    Button(enabled = parsed != null && selected.isNotEmpty(), onClick = { actions.send(Target.Tvs(selected.toList()), parsed!!, loop) }) {
+                        Text("Show on selected (${selected.size})")
+                    }
+                    OutlinedButton(enabled = selected.isNotEmpty(), onClick = { actions.stop(Target.Tvs(selected.toList())) }) {
+                        Text("Stop selected")
+                    }
+                    if (selected.isNotEmpty()) OutlinedButton(onClick = { selected = emptySet() }) { Text("Clear") }
                 }
-                Button(enabled = parsed != null && selected.isNotEmpty(), onClick = { actions.send(Target.Tvs(selected.toList()), parsed!!, loop) }) {
-                    Text("Show on selected (${selected.size})")
-                }
-                OutlinedButton(enabled = selected.isNotEmpty(), onClick = { actions.stop(Target.Tvs(selected.toList())) }) {
-                    Text("Stop selected")
-                }
-                if (selected.isNotEmpty()) OutlinedButton(onClick = { selected = emptySet() }) { Text("Clear") }
+                Spacer(Modifier.height(8.dp))
+                StandbyRow(state, actions)
             }
-            Spacer(Modifier.height(8.dp))
-            StandbyRow(state, actions)
             Spacer(Modifier.height(4.dp))
             HorizontalDivider()
 
-            // ---- The TVs: perimeter across the top, the two single-TV zones below, all on one screen ----
-            val card: @Composable (TvStatus, Modifier) -> Unit = { tv, mod ->
-                TvCard(
-                    tv = tv,
-                    isSelected = tv.tvId in selected,
-                    onToggle = { selected = if (tv.tvId in selected) selected - tv.tvId else selected + tv.tvId },
-                    actions = actions,
-                    menuInitiallyOpen = tv.tvId == openMenuFor,
-                    modifier = mod,
-                )
-            }
-            val perimeter = fleet.filter { it.zone == Zone.PERIMETER }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                if (fleet.isEmpty()) Text("No TVs yet. Open EVS Player on each TV.", modifier = Modifier.padding(24.dp))
-                if (perimeter.isNotEmpty()) {
-                    ZoneHeader(Zone.PERIMETER.label, perimeter, actions, Target.InZone(Zone.PERIMETER))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Always 7 slots wide so cards keep their size when a TV is missing.
-                        perimeter.forEach { card(it, Modifier.weight(1f)) }
-                        repeat((7 - perimeter.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-                val others = listOf(Zone.FRONT_DESK, Zone.CONFERENCE_ROOM).map { z -> z.label to Target.InZone(z) to fleet.filter { it.zone == z } } +
-                    ("Unassigned" to null to fleet.filter { it.zone == null })
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    others.filter { it.second.isNotEmpty() }.forEach { (head, tvs) ->
-                        val (label, target) = head
+            // ---- The TVs, zone by zone, in the order set in Edit layout ----
+            val sections = state.zones.map { it.id as String? to it.name } + (null to "Unassigned")
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                // Cards are sized so 7 fit across: a 7-TV zone fills one line, small zones share one.
+                val gap = 8.dp
+                val cardWidth = ((maxWidth - gap * 6) / 7).coerceAtLeast(150.dp)
+                FlowRow(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (fleet.isEmpty() && !editing.value) Text("No TVs yet. Open EVS Player on each TV.", modifier = Modifier.padding(24.dp))
+                    for ((zoneId, name) in sections) {
+                        val tvs = state.tvsIn(zoneId)
+                        // Empty zones only show while editing, so there's somewhere to put TVs.
+                        if (tvs.isEmpty() && !(editing.value && zoneId != null)) continue
                         Column {
-                            ZoneHeader(label, tvs, actions, target)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                tvs.forEach { card(it, Modifier.width(220.dp)) }
+                            ZoneHeader(name, zoneId, tvs, state, actions, editing.value)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap), maxItemsInEachRow = 7) {
+                                tvs.forEachIndexed { i, tv ->
+                                    TvCard(
+                                        tv = tv,
+                                        zones = state.zones,
+                                        isSelected = tv.tvId in selected,
+                                        onTap = {
+                                            if (editing.value) editTv = tv.tvId
+                                            else selected = if (tv.tvId in selected) selected - tv.tvId else selected + tv.tvId
+                                        },
+                                        actions = actions,
+                                        menuInitiallyOpen = tv.tvId == openMenuFor,
+                                        onEdit = { editTv = tv.tvId },
+                                        editing = editing.value,
+                                        onMove = { delta ->
+                                            val ids = tvs.map { it.tvId }.toMutableList()
+                                            val j = i + delta
+                                            if (j in ids.indices) { ids[i] = ids[j].also { ids[j] = ids[i] }; actions.arrange(zoneId, ids) }
+                                        },
+                                        canMoveLeft = i > 0, canMoveRight = i < tvs.lastIndex,
+                                        modifier = Modifier.width(cardWidth),
+                                    )
+                                }
+                                if (tvs.isEmpty()) EmptyZone(Modifier.width(cardWidth))
                             }
                         }
                     }
@@ -172,36 +199,86 @@ fun ControlScreen(
             }
         }
     }
-    if (schedulesOpen.value) SchedulesDialog(state.schedules, actions) { schedulesOpen.value = false }
+    if (schedulesOpen.value) SchedulesDialog(state, actions) { schedulesOpen.value = false }
+    editTv?.let { id -> fleet.firstOrNull { it.tvId == id } }?.let { tv -> TvEditDialog(tv, state, actions) { editTv = null } }
 }
 
-/** Zone name, how many TVs, and its display power buttons. */
+/** Zone name and count; below it the zone's display power, or its edit controls. */
 @Composable
-private fun ZoneHeader(label: String, tvs: List<TvStatus>, actions: ControlActions, target: Target?) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).height(48.dp)) {
-        Text("$label (${tvs.size})", style = MaterialTheme.typography.titleMedium)
-        if (target != null) {
+private fun ZoneHeader(name: String, zoneId: String?, tvs: List<TvStatus>, state: ControlUiState, actions: ControlActions, editing: Boolean) {
+    Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$name (${tvs.size})", style = MaterialTheme.typography.titleMedium)
             val off = tvs.count { it.online && !it.playback.displayOn }
-            if (off > 0) Text("  ·  $off display${if (off > 1) "s" else ""} off", color = Color(0xFF94A3B8))
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = { actions.setPower(target, true) }) { Text("Displays on") }
-            TextButton(onClick = { actions.setPower(target, false) }) { Text("Displays off") }
+            if (off > 0 && !editing) Text("  ·  $off off", color = Color(0xFF94A3B8))
         }
+        Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                zoneId == null -> Text(
+                    if (editing) "New TVs appear here. Tap one to name it." else "Not in a zone yet",
+                    style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8),
+                )
+                editing -> ZoneEditControls(zoneId, state, actions)
+                else -> {
+                    Text("Displays", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+                    SmallTextButton("On") { actions.setPower(Target.InZone(zoneId), true) }
+                    SmallTextButton("Off") { actions.setPower(Target.InZone(zoneId), false) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SmallTextButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label) }
+}
+
+@Composable
+private fun ArrowButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    if (!enabled) return
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.size(40.dp).background(Color(0x99000000), CircleShape),
+    ) { Text(label, style = MaterialTheme.typography.titleLarge, color = Color.White) }
+}
+
+@Composable
+private fun EmptyZone(modifier: Modifier) {
+    Box(
+        modifier.aspectRatio(16f / 11f).border(1.dp, Color(0xFF475569), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("No TVs yet.\nTap a TV to move it here.", color = Color(0xFF94A3B8), style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TvCard(tv: TvStatus, isSelected: Boolean, onToggle: () -> Unit, actions: ControlActions, menuInitiallyOpen: Boolean, modifier: Modifier = Modifier) {
+private fun TvCard(
+    tv: TvStatus,
+    zones: List<ZoneInfo>,
+    isSelected: Boolean,
+    onTap: () -> Unit,
+    actions: ControlActions,
+    menuInitiallyOpen: Boolean,
+    onEdit: () -> Unit,
+    editing: Boolean,
+    onMove: (Int) -> Unit,
+    canMoveLeft: Boolean,
+    canMoveRight: Boolean,
+    modifier: Modifier = Modifier,
+) {
     var menu by remember { mutableStateOf(menuInitiallyOpen) }
     val displayOff = tv.online && !tv.playback.displayOn
     Box(modifier) {
         Card(
-            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onToggle, onLongClick = { menu = true }),
+            modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onTap, onLongClick = { if (!editing) menu = true }),
             border = if (isSelected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null,
             colors = CardDefaults.cardColors(),
         ) {
-            // Placeholder for the live thumbnail (planned): for now, what the hub knows.
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(if (displayOff) Color.Black else Color(0xFF0F172A)),
                 contentAlignment = Alignment.Center,
@@ -218,23 +295,29 @@ private fun TvCard(tv: TvStatus, isSelected: Boolean, onToggle: () -> Unit, acti
                         else -> Color.White
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(6.dp),
+                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 40.dp, vertical = 6.dp),
                 )
+                if (editing) {
+                    // Reorder in place; tap the card for name, zone, identify and remove.
+                    Box(Modifier.align(Alignment.CenterStart)) { ArrowButton("←", canMoveLeft) { onMove(-1) } }
+                    Box(Modifier.align(Alignment.CenterEnd)) { ArrowButton("→", canMoveRight) { onMove(1) } }
+                }
             }
             Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(tv.online)
                 Text(" ${tv.name}", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (tv.playback.playing) Text("▶", color = Color(0xFF4ADE80))
+                if (editing) Text("Edit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                else if (tv.playback.playing) Text("▶", color = Color(0xFF4ADE80))
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (tv.playback.source != null) {
-                zoneOrder.filter { it != tv.zone }.forEach { zone ->
-                    DropdownMenuItem(text = { Text("Move to ${zone.label}") }, onClick = {
-                        actions.move(tv.tvId, Target.InZone(zone), stopSource = true); menu = false
+                zones.filter { it.id != tv.zone }.forEach { zone ->
+                    DropdownMenuItem(text = { Text("Move to ${zone.name}") }, onClick = {
+                        actions.move(tv.tvId, Target.InZone(zone.id), stopSource = true); menu = false
                     })
-                    DropdownMenuItem(text = { Text("Copy to ${zone.label}") }, onClick = {
-                        actions.move(tv.tvId, Target.InZone(zone), stopSource = false); menu = false
+                    DropdownMenuItem(text = { Text("Copy to ${zone.name}") }, onClick = {
+                        actions.move(tv.tvId, Target.InZone(zone.id), stopSource = false); menu = false
                     })
                 }
                 DropdownMenuItem(text = { Text("Stop") }, onClick = { actions.stop(Target.Tv(tv.tvId)); menu = false })
@@ -243,13 +326,8 @@ private fun TvCard(tv: TvStatus, isSelected: Boolean, onToggle: () -> Unit, acti
             DropdownMenuItem(text = { Text(if (displayOff) "Turn display on" else "Turn display off") }, onClick = {
                 actions.setPower(Target.Tv(tv.tvId), displayOff); menu = false
             })
-            HorizontalDivider()
-            (zoneOrder + listOf(null)).forEach { zone ->
-                DropdownMenuItem(
-                    text = { Text("Assign to ${zone?.label ?: "no zone"}") },
-                    onClick = { actions.assign(tv.tvId, tv.name, zone); menu = false },
-                )
-            }
+            DropdownMenuItem(text = { Text("Identify (show name on TV)") }, onClick = { actions.identify(tv.tvId); menu = false })
+            DropdownMenuItem(text = { Text("Edit name and zone…") }, onClick = { onEdit(); menu = false })
         }
     }
 }

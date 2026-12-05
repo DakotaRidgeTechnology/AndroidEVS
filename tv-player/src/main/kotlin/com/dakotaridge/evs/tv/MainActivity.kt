@@ -63,9 +63,17 @@ class MainActivity : ComponentActivity() {
         applyHubExtra(intent)
     }
 
-    /** `adb shell am start -n com.dakotaridge.evs.tv/.MainActivity --es hub ws://10.0.0.5:8080/ws` */
+    /**
+     * Set up from provisioning: `adb shell am start -n com.dakotaridge.evs.tv/.MainActivity
+     * --es hub ws://10.0.0.5:8080/ws --es name "Perimeter 8" --es zone perimeter`
+     */
     private fun applyHubExtra(intent: Intent?) {
-        intent?.getStringExtra("hub")?.let { app.hubLocator.setManual(it) }
+        intent ?: return
+        intent.getStringExtra("hub")?.let { app.hubLocator.setManual(it) }
+        val name = intent.getStringExtra("name")
+        val zone = intent.getStringExtra("zone")
+        if (name != null || zone != null) app.setSuggestedPlacement(name, zone)
+        else if (intent.hasExtra("hub")) app.hub.reconnect()
     }
 
     private var backPresses = 0
@@ -101,6 +109,20 @@ private fun TvScreen(app: EvsTvApp) {
             Screen.Video -> VideoSurface(app)
             is Screen.Web -> WebSurface(s.url)
             Screen.Idle -> StandbyScreen(app, connected)
+        }
+        IdentityOverlay(app)
+    }
+}
+
+/** "Identify" from the tablet: which TV is this? Big enough to read across a room. */
+@Composable
+private fun IdentityOverlay(app: EvsTvApp) {
+    val id by app.identity.collectAsStateWithLifecycle()
+    val msg = id ?: return
+    Box(Modifier.fillMaxSize().background(Color(0xF5000000)), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.material3.Text(msg.name, color = Color.White, fontSize = 96.sp)
+            androidx.compose.material3.Text(msg.zone ?: "Not in a zone yet", color = Color(0xFF94A3B8), fontSize = 40.sp)
         }
     }
 }

@@ -14,7 +14,6 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondFile
 import com.dakotaridge.evs.protocol.Target
-import com.dakotaridge.evs.protocol.Zone
 import io.ktor.server.routing.post
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.put
@@ -79,8 +78,8 @@ fun Application.hubModule(fleet: Fleet, mediaDir: File, standby: StandbyStore = 
                 ?: return@post call.respondText("on=true|false required", status = HttpStatusCode.BadRequest)
             val target = when {
                 q["tv"] != null -> Target.Tv(q["tv"]!!)
-                q["zone"] != null -> Zone.entries.firstOrNull { it.name.equals(q["zone"]!!.replace("-", "_"), ignoreCase = true) }?.let { Target.InZone(it) }
-                    ?: return@post call.respondText("zone: ${Zone.entries.joinToString { it.name.lowercase() }}", status = HttpStatusCode.BadRequest)
+                q["zone"] != null -> fleet.findZone(q["zone"]!!)?.let { Target.InZone(it.id) }
+                    ?: return@post call.respondText("zone: ${fleet.zones.joinToString { it.id }}", status = HttpStatusCode.BadRequest)
                 else -> Target.All
             }
             val n = fleet.setPower(target, on) ?: return@post call.respondText("no online TVs match", status = HttpStatusCode.NotFound)

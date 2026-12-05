@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 class ProtocolTest {
     @Test
     fun messagesRoundTripWithTypeTag() {
-        val msg = Message.SendContent(Target.InZone(Zone.PERIMETER), MediaSource.HubFile("reel.mp4"), loop = true)
+        val msg = Message.SendContent(Target.InZone(Zones.PERIMETER), MediaSource.HubFile("reel.mp4"), loop = true)
         val text = msg.encode()
         assertTrue("\"type\":\"send_content\"" in text, text)
         assertTrue("\"zone\":\"perimeter\"" in text, text)

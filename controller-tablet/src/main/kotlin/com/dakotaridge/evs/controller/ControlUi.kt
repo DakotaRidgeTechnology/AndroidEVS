@@ -6,7 +6,8 @@ import com.dakotaridge.evs.protocol.PowerSchedule
 import com.dakotaridge.evs.protocol.StandbyInfo
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvStatus
-import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.ZoneInfo
+import com.dakotaridge.evs.protocol.Zones
 
 /** Everything the control screen shows. Plain data, so screens render in tests and previews. */
 data class ControlUiState(
@@ -17,18 +18,36 @@ data class ControlUiState(
     val standby: StandbyInfo? = null,
     val uploading: Boolean = false,
     val schedules: List<PowerSchedule> = emptyList(),
-)
+    /** The zones, in display order, as the hub last announced them. */
+    val zones: List<ZoneInfo> = Zones.defaults,
+) {
+    fun zoneName(id: String?): String = zones.firstOrNull { it.id == id }?.name ?: "Unassigned"
+
+    /** The TVs in [zone] (null: unassigned), left to right. */
+    fun tvsIn(zone: String?): List<TvStatus> = fleet.filter { it.zone == zone }.sortedBy { it.position }
+}
 
 /** Everything the control screen can ask for. */
 interface ControlActions {
     fun send(target: Target, source: MediaSource, loop: Boolean)
     fun move(fromTvId: String, to: Target, stopSource: Boolean)
     fun stop(target: Target)
-    fun assign(tvId: String, name: String, zone: Zone?)
     fun uploadStandby(uri: Uri)
     fun resetStandby()
     fun setHubAddress(url: String?)
     /** Turn displays on/off now (HDMI-CEC through the boxes). */
     fun setPower(target: Target, on: Boolean)
     fun setSchedules(schedules: List<PowerSchedule>)
+
+    // ---- editing the setup ----
+    /** Rename a TV and/or move it to another zone (null: unassigned). */
+    fun assign(tvId: String, name: String, zone: String?)
+    /** Add, rename, reorder or delete zones: the whole list, in order. */
+    fun saveZones(zones: List<ZoneInfo>)
+    /** The TVs of one zone, in their new left-to-right order. */
+    fun arrange(zone: String?, tvIds: List<String>)
+    /** Remove a TV from the setup. */
+    fun forget(tvId: String)
+    /** Flash the TV's name on its screen. */
+    fun identify(tvId: String)
 }

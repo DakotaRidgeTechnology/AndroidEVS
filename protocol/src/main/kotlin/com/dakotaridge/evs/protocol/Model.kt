@@ -3,12 +3,33 @@ package com.dakotaridge.evs.protocol
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** The three physical areas of the office. A TV belongs to at most one zone. */
+/**
+ * An area of the office, e.g. "Perimeter". Zones are edited from the tablet; the list order
+ * is the order the tablet shows them in. A TV belongs to at most one zone.
+ */
 @Serializable
-enum class Zone(val label: String) {
-    @SerialName("conference_room") CONFERENCE_ROOM("Conference room"),
-    @SerialName("front_desk") FRONT_DESK("Front desk"),
-    @SerialName("perimeter") PERIMETER("Perimeter"),
+data class ZoneInfo(
+    /** Stable id, kept when the zone is renamed. */
+    val id: String,
+    val name: String,
+)
+
+/** The zones a new hub starts with: the office as first installed. */
+object Zones {
+    const val PERIMETER = "perimeter"
+    const val FRONT_DESK = "front_desk"
+    const val CONFERENCE_ROOM = "conference_room"
+    val defaults = listOf(
+        ZoneInfo(PERIMETER, "Perimeter"),
+        ZoneInfo(FRONT_DESK, "Front desk"),
+        ZoneInfo(CONFERENCE_ROOM, "Conference room"),
+    )
+
+    /** A new id for a zone called [name], unlike any in [existing]. */
+    fun newId(name: String, existing: Collection<String>): String {
+        val base = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "zone" }
+        return generateSequence(1) { it + 1 }.map { if (it == 1) base else "${base}_$it" }.first { it !in existing }
+    }
 }
 
 /** Who a command is aimed at. */
@@ -20,8 +41,9 @@ sealed interface Target {
     @Serializable @SerialName("tvs")
     data class Tvs(val tvIds: List<String>) : Target
 
+    /** Every TV in the zone with id [zone]. */
     @Serializable @SerialName("zone")
-    data class InZone(val zone: Zone) : Target
+    data class InZone(val zone: String) : Target
 
     @Serializable @SerialName("all")
     data object All : Target
@@ -55,6 +77,9 @@ data class TvHello(
     val deviceId: String,
     val model: String,
     val appVersion: String,
+    /** Name and zone given at provisioning; the hub uses them only for a TV it doesn't know yet. */
+    val suggestedName: String? = null,
+    val suggestedZone: String? = null,
 )
 
 @Serializable
@@ -75,10 +100,13 @@ data class PlaybackState(
 data class TvStatus(
     val tvId: String,
     val name: String,
-    val zone: Zone?,
+    /** Zone id, or null when not assigned yet. */
+    val zone: String?,
     val online: Boolean,
     val model: String = "",
     val playback: PlaybackState = PlaybackState(),
+    /** Place within its zone, left to right. */
+    val position: Int = 0,
 )
 
 /** The company standby screen (logo image or looping video) shown when nothing is playing. */

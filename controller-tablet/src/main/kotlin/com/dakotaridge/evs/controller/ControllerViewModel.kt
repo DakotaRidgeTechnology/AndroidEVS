@@ -28,7 +28,8 @@ import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.PowerSchedule
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvStatus
-import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.ZoneInfo
+import com.dakotaridge.evs.protocol.Zones
 import com.dakotaridge.evs.protocol.fleetView
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -62,6 +63,10 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     val schedules: StateFlow<List<PowerSchedule>> = hub.incoming.filterIsInstance<Message.Schedules>()
         .map { it.schedules }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** The zone list, as the hub last announced it. */
+    val zones: StateFlow<List<ZoneInfo>> = hub.incoming.filterIsInstance<Message.Zones>()
+        .map { it.zones }.stateIn(viewModelScope, SharingStarted.Eagerly, Zones.defaults)
+
     private val _uploading = MutableStateFlow(false)
     val uploading: StateFlow<Boolean> = _uploading
 
@@ -76,9 +81,9 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
 
     val uiState: StateFlow<ControlUiState> = combine(
         combine(connected, connectionError, fleet, ::Triple),
-        standby, uploading, schedules,
-    ) { (c, err, f), sb, up, sch ->
-        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch)
+        standby, uploading, schedules, zones,
+    ) { (c, err, f), sb, up, sch, z ->
+        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, z)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
 
     override fun send(target: Target, source: MediaSource, loop: Boolean) {
@@ -91,7 +96,15 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
 
     override fun stop(target: Target) { hub.send(Message.Stop(target)) }
 
-    override fun assign(tvId: String, name: String, zone: Zone?) { hub.send(Message.AssignTv(tvId, name, zone)) }
+    override fun assign(tvId: String, name: String, zone: String?) { hub.send(Message.AssignTv(tvId, name, zone)) }
+
+    override fun saveZones(zones: List<ZoneInfo>) { hub.send(Message.SaveZones(zones)) }
+
+    override fun arrange(zone: String?, tvIds: List<String>) { hub.send(Message.ArrangeZone(zone, tvIds)) }
+
+    override fun forget(tvId: String) { hub.send(Message.ForgetTv(tvId)) }
+
+    override fun identify(tvId: String) { hub.send(Message.Identify(tvId)) }
 
     override fun setHubAddress(url: String?) { hubLocator.setManual(url) }
 

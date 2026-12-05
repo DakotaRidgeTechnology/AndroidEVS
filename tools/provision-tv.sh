@@ -3,7 +3,9 @@
 #
 #   tools/provision-tv.sh <tv-ip | adb-serial> [options]
 #
-#   --name "Perimeter 1"   Name guests see when casting (and Bluetooth name)
+#   --name "Perimeter 1"   Name on the tablet, and the name guests see when casting
+#   --zone perimeter       Zone to join (id or name, e.g. "Front desk"); new zones are
+#                          made on the tablet first. Without it the TV shows as Unassigned
 #   --apk <file>           Player APK (default: tv-player debug build)
 #   --hub ws://h:8080/ws   Hub address, if mDNS discovery isn't available
 #   --dry-run              Show what would change; change nothing
@@ -20,12 +22,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PKG=com.dakotaridge.evs.tv
 ADMIN="$PKG/.EvsDeviceAdmin"
 APK="$HERE/../tv-player/build/outputs/apk/debug/tv-player-debug.apk"
-NAME="" HUB="" DRY=0 KEEP_WIFI=0 OWNER=1
+NAME="" ZONE="" HUB="" DRY=0 KEEP_WIFI=0 OWNER=1
 
-TARGET="${1:-}"; [ -n "$TARGET" ] || { sed -n '2,15p' "$0"; exit 2; }; shift
+TARGET="${1:-}"; [ -n "$TARGET" ] || { sed -n '2,17p' "$0"; exit 2; }; shift
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME="$2"; shift 2 ;;
+    --zone) ZONE="$2"; shift 2 ;;
     --apk) APK="$2"; shift 2 ;;
     --hub) HUB="$2"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
@@ -162,9 +165,15 @@ for p in $(strip "$HERE/debloat/disable.txt"); do
 done
 echo "   $count package(s) ${VERB}disabled this run"
 
-if [ -n "$HUB" ]; then
-  say "Hub address"
-  do_ a shell am start -n "$PKG/.MainActivity" --es hub "$HUB" >/dev/null && echo "   $HUB"
+if [ -n "$HUB$NAME$ZONE" ]; then
+  say "Hub address and placement"
+  EXTRAS=()
+  [ -n "$HUB" ] && EXTRAS+=(--es hub "$HUB")
+  [ -n "$NAME" ] && EXTRAS+=(--es name "$(q "$NAME")")
+  [ -n "$ZONE" ] && EXTRAS+=(--es zone "$(q "$ZONE")")
+  do_ a shell am start -n "$PKG/.MainActivity" "${EXTRAS[@]}" >/dev/null
+  [ -n "$HUB" ] && echo "   hub: $HUB"
+  [ -n "$NAME$ZONE" ] && echo "   ${VERB}shown on the tablet as \"${NAME:-New TV}\" in ${ZONE:-Unassigned} (if the hub doesn't know this TV yet)"
 fi
 
 say "Start player"

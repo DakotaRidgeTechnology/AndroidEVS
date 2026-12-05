@@ -59,11 +59,31 @@ Each box takes about five minutes.
      the lists can be tuned for the onn firmware.
 4. Re-run the script after the first reboot: the stock home screen is only disabled
    once the player is confirmed as home. Running it again is always safe.
-5. On the tablet, long-press the new TV → *Assign to Perimeter* (or another zone).
+5. On the tablet, tap **Edit layout**, tap the new TV (under *Unassigned*), name it and
+   pick its zone. Or give both when provisioning and skip this step:
+   `tools/provision-tv.sh 192.168.1.58 --name "Perimeter 8" --zone perimeter`
 
 Before the first box: `tools/hw-check.sh <ip>` prints, without changing anything, what
 the box is, which video codecs it decodes in hardware, what it sees of the TV over
 HDMI-CEC, its standby/network behaviour and whether it can be provisioned.
+
+### Changing the setup: zones, adding, removing and arranging TVs
+
+Nothing about the office is fixed in code: on the tablet, **Edit layout** shows every zone
+and TV, and changes apply to the hub at once (saved in `EVS_DATA_DIR`).
+
+* **Add a zone:** *+ Add zone*, e.g. "Break room". **Rename / Move left / Move right /
+  Delete** sit under each zone's name. Deleting a zone moves its TVs to *Unassigned* and
+  removes its display schedule; nothing on the TVs changes.
+* **Arrange TVs:** the ← → arrows on each TV set its order in the zone (left to right as
+  on the dashboard). To move a TV to another zone, tap it and pick the zone.
+* **Find a TV:** tap it → *Identify*: its name shows in large type on that TV for 10 s.
+* **Add a TV:** provision the box (above). It appears under *Unassigned*, or straight in
+  its zone with `--name`/`--zone`.
+* **Remove a TV:** unplug it, then tap it → *Remove this TV*. (One still plugged in comes
+  back under *Unassigned*.)
+* **Replace a box:** provision the new one with the old one's `--name` and `--zone`,
+  then remove the old one.
 
 ### TV power (HDMI-CEC)
 

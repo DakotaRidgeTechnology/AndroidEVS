@@ -4,7 +4,7 @@ import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvHello
-import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.Zones
 import com.dakotaridge.evs.protocol.decodeMessage
 import com.dakotaridge.evs.protocol.encode
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -58,12 +58,13 @@ class ServerTest {
 
         client.webSocket("/ws") {
             say(Message.ControllerConnect("tablet"))
+            assertIs<Message.Zones>(next())
             assertEquals(1, assertIs<Message.Fleet>(next()).tvs.size)
             assertIs<Message.Standby>(next())
             assertIs<Message.Schedules>(next())
-            say(Message.AssignTv("tv1", "Perimeter 1", Zone.PERIMETER))
-            assertEquals(Zone.PERIMETER, assertIs<Message.Fleet>(next()).tvs.single().zone)
-            say(Message.SendContent(Target.InZone(Zone.PERIMETER), MediaSource.HubFile("reel.mp4")))
+            say(Message.AssignTv("tv1", "Perimeter 1", Zones.PERIMETER))
+            assertEquals(Zones.PERIMETER, assertIs<Message.Fleet>(next()).tvs.single().zone)
+            say(Message.SendContent(Target.InZone(Zones.PERIMETER), MediaSource.HubFile("reel.mp4")))
         }
 
         val play = withTimeout(10_000) { tvGotPlay.await() }
@@ -89,7 +90,7 @@ class ServerTest {
         client.webSocket("/ws") {
             say(Message.TvConnect(TvHello("tv1", "sim", "1")))
             assertIs<Message.Standby>(next())
-            fleet.handleControl(Message.AssignTv("tv1", "Perimeter 1", Zone.PERIMETER))
+            fleet.handleControl(Message.AssignTv("tv1", "Perimeter 1", Zones.PERIMETER))
             assertEquals(HttpStatusCode.BadRequest, client.post("/api/power?on=false&zone=lobby").status)
             val r = client.post("/api/power?on=false&zone=perimeter")
             assertEquals("displays off: 1 TV(s)", r.bodyAsText())
