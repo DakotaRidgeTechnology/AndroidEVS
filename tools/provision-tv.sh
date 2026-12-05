@@ -105,6 +105,9 @@ say "Kiosk"
 # onn boxes insist on a Google account during setup; if it's still there, fall back to a
 # limited kiosk (player is home screen + device admin for display power), which needs none.
 accounts="$(sh dumpsys account | sed -n 's/^ *Accounts: *\([0-9]*\).*/\1/p' | head -1)"
+# Device owner also needs a single Android user. Google TV adds users for profiles.
+users="$(sh pm list users | grep -c 'UserInfo{')"
+is_admin() { sh dumpsys device_policy | grep -qF "$ADMIN:"; }
 MODE=limited
 if sh dpm list-owners 2>/dev/null | has "$PKG"; then
   echo "   full kiosk: already device owner"; MODE=owner
@@ -116,25 +119,28 @@ elif [ "${accounts:-0}" != 0 ]; then
    using limited kiosk. For full kiosk, remove the account on the box (Settings ->
    Accounts & sign-in -> the account -> Remove) and run this script again.
 MSG
+elif [ "${users:-1}" -gt 1 ]; then
+  echo "   $users Android users on the box, so full kiosk (device owner) isn't possible:"
+  sh pm list users | grep 'UserInfo{' | sed 's/^[[:space:]]*/     /'
+  echo "   using limited kiosk. See README, 'Full kiosk' for removing the extra user(s)."
 elif [ "$DRY" = 1 ]; then
   echo "   would: dpm set-device-owner $ADMIN"; MODE=owner
 elif a shell dpm set-device-owner "$ADMIN"; then
   echo "   full kiosk: player is device owner"; MODE=owner
 else
   echo "   device owner refused (see above): using limited kiosk"
+  # Android takes a few seconds to remove the admin it half set up; don't mistake that
+  # leftover for a working admin.
+  sleep 6
 fi
 if [ "$MODE" = limited ]; then
-  if sh dumpsys device_policy | grep -qF "$ADMIN:"; then
-    echo "   player is device admin (display power)"
-  else
-    # Right after a refused set-device-owner, Android is still removing the half-made
-    # admin for a few seconds, so retry.
-    for try in 1 2 3 4 5 6; do
-      if do_ a shell dpm set-active-admin "$ADMIN" >/dev/null 2>&1; then echo "   player ${VERB}device admin (display power)"; break; fi
-      [ "$try" = 6 ] && { echo "   could not make the player device admin: display on/off won't work"; break; }
-      sleep 3
-    done
-  fi
+  for try in 1 2 3 4 5 6; do
+    if is_admin; then echo "   player is device admin (display power)"; break; fi
+    if [ "$DRY" = 1 ]; then echo "   would: dpm set-active-admin $ADMIN"; break; fi
+    a shell dpm set-active-admin "$ADMIN" >/dev/null 2>&1 && sleep 1 && is_admin && { echo "   player made device admin (display power)"; break; }
+    [ "$try" = 6 ] && { echo "   could not make the player device admin: display on/off won't work"; break; }
+    sleep 3
+  done
   echo "   limited kiosk: no update window, no lock-task; the stock home screen is disabled below"
 fi
 

@@ -185,7 +185,9 @@ Each box takes about five minutes.
 3. **Optional, for full kiosk:** remove the account again (Settings → Accounts & sign-in
    → the account → Remove). If the box allows it, provisioning makes the player *device
    owner* (full kiosk). If it doesn't, leave the account: provisioning sets up a
-   **limited kiosk** instead.
+   **limited kiosk** instead. Android also refuses full kiosk while the box has more
+   than one Android *user*; provisioning then lists them (`adb shell pm list users`) and
+   uses limited kiosk. Don't remove an extra user blindly: check what it is first.
 
    | | Full kiosk (no account) | Limited kiosk (account signed in) |
    |---|---|---|
