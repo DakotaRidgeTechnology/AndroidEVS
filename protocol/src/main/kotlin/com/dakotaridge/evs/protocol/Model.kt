@@ -66,6 +66,8 @@ data class PlaybackState(
     val atHubMs: Long = 0,
     /** Set when something other than our app is in front, e.g. a guest is casting. */
     val externalActivity: String? = null,
+    /** The box is awake. Asleep normally means the TV was put in standby over HDMI-CEC. */
+    val displayOn: Boolean = true,
 )
 
 /** The hub's view of one TV, as sent to controllers. */
@@ -103,3 +105,20 @@ data class StandbyInfo(
         const val MAX_BYTES = 500L * 1024 * 1024
     }
 }
+
+/**
+ * Turns displays on and off at set times (hub local time), e.g. perimeter on 07:30,
+ * off 18:30 on weekdays. Uses HDMI-CEC through the box: box sleep = TV standby,
+ * box wake = TV on and switched to the box's input.
+ */
+@Serializable
+data class PowerSchedule(
+    val id: String,
+    val target: Target,
+    /** "HH:mm", 24-hour. */
+    val onAt: String,
+    val offAt: String,
+    /** ISO days, 1 = Monday ... 7 = Sunday. */
+    val days: Set<Int> = setOf(1, 2, 3, 4, 5),
+    val enabled: Boolean = true,
+)

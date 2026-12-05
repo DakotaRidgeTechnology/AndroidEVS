@@ -3,6 +3,8 @@ package com.dakotaridge.evs.hub
 import com.dakotaridge.evs.protocol.EvsJson
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.PlaybackState
+import com.dakotaridge.evs.protocol.PowerSchedule
+import kotlinx.serialization.builtins.ListSerializer
 import com.dakotaridge.evs.protocol.StandbyInfo
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvHello
@@ -37,6 +39,7 @@ data class Assignment(val name: String, val zone: Zone?)
  */
 class Fleet(
     private val assignmentsFile: File? = null,
+    private val schedulesFile: File? = assignmentsFile?.let { File(it.parentFile, "power-schedules.json") },
     private val clock: () -> Long = MonotonicClock::now,
     /** How far ahead a synced start is scheduled, so every TV can buffer first. */
     private val syncLeadMs: Long = 2_000,
@@ -44,6 +47,12 @@ class Fleet(
     private class TvEntry(var status: TvStatus, var peer: Peer?, var lastSeen: Long)
 
     private val tvs = LinkedHashMap<String, TvEntry>()
+
+    /** Display power schedules; persisted and pushed to controllers. */
+    var schedules: List<PowerSchedule> = schedulesFile?.takeIf { it.exists() }?.let {
+        runCatching { EvsJson.decodeFromString(ListSerializer(PowerSchedule.serializer()), it.readText()) }.getOrNull()
+    } ?: emptyList()
+        private set
 
     /** Current standby screen, pushed to every TV and controller on connect and on change. */
     var standby: StandbyInfo? = null
@@ -125,6 +134,7 @@ class Fleet(
         controllers += peer
         peer.send(Message.Fleet(snapshot()))
         peer.send(Message.Standby(standby))
+        peer.send(Message.Schedules(schedules))
     }
 
     @Synchronized
@@ -161,6 +171,14 @@ class Fleet(
             is Message.Stop -> {
                 online(resolve(msg.target))?.forEach { tvs[it]!!.peer!!.send(Message.StopPlayback) }
             }
+            is Message.SetPower -> setPower(msg.target, msg.on) ?: return "No online TVs match that target"
+            is Message.SetSchedules -> {
+                val bad = msg.schedules.firstOrNull { PowerScheduler.parse(it.onAt) == null || PowerScheduler.parse(it.offAt) == null }
+                if (bad != null) return "Times must be HH:mm (got ${bad.onAt} / ${bad.offAt})"
+                schedules = msg.schedules
+                schedulesFile?.let { f -> f.parentFile?.mkdirs(); f.writeText(EvsJson.encodeToString(ListSerializer(PowerSchedule.serializer()), schedules)) }
+                controllers.forEach { it.send(Message.Schedules(schedules)) }
+            }
             is Message.AssignTv -> {
                 val entry = tvs[msg.tvId] ?: return "Unknown TV ${msg.tvId}"
                 assignments[msg.tvId] = Assignment(msg.name, msg.zone)
@@ -171,6 +189,14 @@ class Fleet(
             else -> return "Not a controller command: ${msg::class.simpleName}"
         }
         return null
+    }
+
+    /** Send power on/off to the online TVs in [target]. Returns how many, or null for none. */
+    @Synchronized
+    fun setPower(target: Target, on: Boolean): Int? {
+        val ids = online(resolve(target)) ?: return null
+        ids.forEach { tvs[it]!!.peer!!.send(Message.Power(on)) }
+        return ids.size
     }
 
     private fun online(ids: List<String>): List<String>? =

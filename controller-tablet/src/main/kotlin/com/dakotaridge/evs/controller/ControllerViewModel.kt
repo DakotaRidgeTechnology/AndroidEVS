@@ -16,6 +16,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import android.os.Build
@@ -24,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import com.dakotaridge.evs.protocol.HubConnection
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Message
+import com.dakotaridge.evs.protocol.PowerSchedule
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvStatus
 import com.dakotaridge.evs.protocol.Zone
@@ -37,7 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
-class ControllerViewModel(app: Application) : AndroidViewModel(app) {
+class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActions {
     val hubLocator = HubLocator(app).also { it.startDiscovery() }
     private val client = HttpClient(OkHttp) { install(WebSockets) }
     private val hub = HubConnection(
@@ -48,12 +50,17 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app) {
     ).also { it.start() }
 
     val connected: StateFlow<Boolean> = hub.connected
+    val connectionError: StateFlow<String?> = hub.lastError
 
     val fleet: StateFlow<List<TvStatus>> = hub.fleetView(viewModelScope)
 
     /** The current standby screen as announced by the hub. */
     val standby: StateFlow<StandbyInfo?> = hub.incoming.filterIsInstance<Message.Standby>()
         .map { it.info }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Display power schedules, as the hub last announced them. */
+    val schedules: StateFlow<List<PowerSchedule>> = hub.incoming.filterIsInstance<Message.Schedules>()
+        .map { it.schedules }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _uploading = MutableStateFlow(false)
     val uploading: StateFlow<Boolean> = _uploading
@@ -67,20 +74,35 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(target: Target, source: MediaSource, loop: Boolean) =
+    val uiState: StateFlow<ControlUiState> = combine(
+        combine(connected, connectionError, fleet, ::Triple),
+        standby, uploading, schedules,
+    ) { (c, err, f), sb, up, sch ->
+        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
+
+    override fun send(target: Target, source: MediaSource, loop: Boolean) {
         hub.send(Message.SendContent(target, source, synced = true, loop = loop))
+    }
 
-    fun move(fromTvId: String, to: Target, stopSource: Boolean) =
+    override fun move(fromTvId: String, to: Target, stopSource: Boolean) {
         hub.send(Message.MoveContent(fromTvId, to, stopSource))
+    }
 
-    fun stop(target: Target) = hub.send(Message.Stop(target))
+    override fun stop(target: Target) { hub.send(Message.Stop(target)) }
 
-    fun assign(tvId: String, name: String, zone: Zone?) = hub.send(Message.AssignTv(tvId, name, zone))
+    override fun assign(tvId: String, name: String, zone: Zone?) { hub.send(Message.AssignTv(tvId, name, zone)) }
+
+    override fun setHubAddress(url: String?) { hubLocator.setManual(url) }
+
+    override fun setPower(target: Target, on: Boolean) { hub.send(Message.SetPower(target, on)) }
+
+    override fun setSchedules(schedules: List<PowerSchedule>) { hub.send(Message.SetSchedules(schedules)) }
 
     private fun hubHttp() = HubLocator.httpBase(hubLocator.url())
 
     /** Stream a picked image/video to the hub as the new standby screen (no full copy in memory). */
-    fun uploadStandby(uri: Uri) {
+    override fun uploadStandby(uri: Uri) {
         if (_uploading.value) return
         val resolver = getApplication<Application>().contentResolver
         viewModelScope.launch {
@@ -115,8 +137,10 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun resetStandby() = viewModelScope.launch {
-        runCatching { client.delete("${hubHttp()}/api/standby") }.onFailure { _errors.emit("Reset failed: ${it.message}") }
+    override fun resetStandby() {
+        viewModelScope.launch {
+            runCatching { client.delete("${hubHttp()}/api/standby") }.onFailure { _errors.emit("Reset failed: ${it.message}") }
+        }
     }
 
     override fun onCleared() {

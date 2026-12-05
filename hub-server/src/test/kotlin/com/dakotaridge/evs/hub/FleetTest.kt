@@ -108,4 +108,30 @@ class FleetTest {
         f.tvConnected(TvHello("tv10", "sim", "1"), late)
         assertEquals(logo, late.standby.single().info)
     }
+
+    @Test
+    fun powerOffPerimeterReachesOnlyThoseSeven() {
+        val f = fleet()
+        val tvs = installed(f)
+        assertNull(f.handleControl(Message.SetPower(Target.InZone(Zone.PERIMETER), on = false)))
+        (1..7).forEach { assertEquals(Message.Power(false), tvs.getValue("tv$it").got.single()) }
+        assertTrue(tvs.getValue("tv8").got.isEmpty() && tvs.getValue("tv9").got.isEmpty())
+    }
+
+    @Test
+    fun schedulesAreValidatedPersistedAndSentToControllers() {
+        val dir = Files.createTempDirectory("evs").toFile()
+        val f = fleet(File(dir, "tv-assignments.json"))
+        val tablet = Inbox()
+        f.controllerConnected(tablet)
+        assertEquals(Message.Schedules(emptyList()), tablet.got.last())
+
+        val bad = com.dakotaridge.evs.protocol.PowerSchedule("p", Target.All, "7:30am", "18:30")
+        assertNotNull(f.handleControl(Message.SetSchedules(listOf(bad))))
+
+        val good = bad.copy(onAt = "07:30")
+        assertNull(f.handleControl(Message.SetSchedules(listOf(good))))
+        assertEquals(Message.Schedules(listOf(good)), tablet.got.last())
+        assertEquals(listOf(good), fleet(File(dir, "tv-assignments.json")).schedules, "survives a hub restart")
+    }
 }

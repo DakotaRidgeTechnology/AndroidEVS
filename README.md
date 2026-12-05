@@ -61,6 +61,24 @@ Each box takes about five minutes.
    once the player is confirmed as home. Running it again is always safe.
 5. On the tablet, long-press the new TV → *Assign to Perimeter* (or another zone).
 
+Before the first box: `tools/hw-check.sh <ip>` prints, without changing anything, what
+the box is, which video codecs it decodes in hardware, what it sees of the TV over
+HDMI-CEC, its standby/network behaviour and whether it can be provisioned.
+
+### TV power (HDMI-CEC)
+
+The boxes turn their TVs on and off over HDMI-CEC: box asleep → TV standby; box awake →
+TV on and switched to the box's input. Turn on CEC in each **TV's** settings (Samsung
+*Anynet+*, LG *SimpLink*, Sony *Bravia Sync*, Vizio *CEC*, TCL/Hisense/Roku TV
+*HDMI-CEC* or *T-Link*). Provisioning sets up the box side.
+
+* Tablet: *Displays on / off* per zone, *Turn display on/off* on a TV's menu, and
+  *Display schedule…* for daily on/off times per zone.
+* Scripts: `curl -X POST "http://hub:8080/api/power?on=false&zone=perimeter"`
+  (or `&tv=<id>`, or neither for all TVs).
+* Check a box + TV pair: `tools/cec-test.sh <ip> --hub http://hub:8080` walks through
+  sleep, wake, input switching and the hub path, asking you what the TV did.
+
 `--dry-run` shows what would change without changing anything.
 
 **Getting into settings later:** press BACK 5 times within 3 seconds on the player.

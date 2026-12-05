@@ -7,7 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     private val vm: ControllerViewModel by viewModels()
@@ -18,7 +20,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         readShare(intent)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) { ControlScreen(vm, shared) }
+            val ui by vm.uiState.collectAsStateWithLifecycle()
+            MaterialTheme(colorScheme = darkColorScheme()) { ControlScreen(ui, vm, shared, vm.errors) }
         }
     }
 

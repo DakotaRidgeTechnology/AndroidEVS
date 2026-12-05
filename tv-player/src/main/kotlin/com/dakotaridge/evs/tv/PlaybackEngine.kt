@@ -38,6 +38,7 @@ class PlaybackEngine(
     private val hubLocator: HubLocator,
     private val scope: CoroutineScope, // must run on the main thread: ExoPlayer requires it
     private val newCorrector: () -> DriftCorrector = { DriftCorrector() },
+    private val displayOn: () -> Boolean = { true },
 ) {
     private var corrector = newCorrector()
     private val _screen = MutableStateFlow<Screen>(Screen.Idle)
@@ -107,7 +108,7 @@ class PlaybackEngine(
         _screen.value = Screen.Web(url)
     }
 
-    private fun stop() {
+    fun stop() {
         startJob?.cancel()
         schedule = null
         source = null
@@ -139,6 +140,7 @@ class PlaybackEngine(
                     positionMs = if (isVideo) player.currentPosition else 0,
                     atHubMs = hub.clock.hubNow(hub.now()),
                     externalActivity = externalActivity,
+                    displayOn = displayOn(),
                 )
             )
         )

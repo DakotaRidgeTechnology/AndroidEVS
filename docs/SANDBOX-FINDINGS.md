@@ -1,0 +1,51 @@
+# Sandbox test findings (before hardware)
+
+Everything below was run in the cloud sandbox: unit and simulation tests, a real hub
+with simulated TVs over the network, and Android emulators running **Google TV on
+Android 14** (the onn 4K Pro's OS) and a **10" Android tablet**. The emulators had no
+hardware acceleration, so they test behaviour, not speed or video smoothness.
+
+## Bugs found and fixed
+
+| # | Problem | How it was found | Fix | Result |
+|---|---|---|---|---|
+| 1 | Screens drifted **200–600 ms apart over 2 h** (860 ms with cheap clocks); a clock correction on one box was never recovered | 7-TV sync simulation | Clock sync uses a sliding window of recent samples, pings every 2 s | **15–17 ms p95** apart over 2 h; recovers from clock steps in seconds |
+| 2 | OS time corrections could jump the sync clock | Code review prompted by #1 | Hub and TVs use monotonic clocks; TVs wait for clock sync before a synced start | Covered by simulation |
+| 3 | **Seek storm**: a box that re-buffers slowly after a seek lands behind, seeks again, forever | Google TV emulator log (repeated decoder flushes), then simulated | Seeks aim ahead by the measured re-buffer time; at most one seek per 5 s | Simulated slow box: **724 seeks → 2**, 1–2 s off → ~20 ms |
+| 4 | A tablet tap made while disconnected was queued and fired when the link returned | Network resilience test | Commands are dropped while offline | Tested |
+| 5 | Tablet showed TVs "online" while the hub was down | Network resilience test | All TVs shown offline when the hub link drops | Tested |
+| 6 | A hung TV stayed "online" for up to 45 s | Network resilience test | Offline after 5 s without a status report | ~6 s, tested |
+| 7 | **Device-owner policy alone did not make the player the home screen** on Google TV; HOME still opened Google TV | Emulator: pressed HOME | Provisioning assigns Android's HOME role to the player | HOME → player; boots straight into player |
+| 8 | Kiosk policies could be skipped on first start (app starts before ownership is granted) | Emulator log timing | Applied when ownership is granted and on every resume | Tested |
+| 9 | Box names with spaces were cut ("Perimeter 1" → "Perimeter") | Emulator dry run | Quote values for the box's shell | Tested |
+| 11 | **Display-on did nothing on Android 14**: the standard "wake the screen" wake lock is silently ignored for current apps | Emulator: display off → on left the box asleep | Wake through a tiny activity marked "turn screen on" (the supported way) | Off → on cycles reliably; wakes to the standby screen, no extra permission needed |
+| 10 | Provisioning checks reported success as failure (`grep -q` + `pipefail`), so the stock launcher was never removed | Emulator: false "Chromecast disabled" | Read all output before matching | All checks pass |
+
+## Verified on the Google TV emulator
+
+* Provisioning: installs player, device owner, HOME role, settings, de-bloat, report — re-runnable.
+* After reboot: boots **straight into the player**; Google TV launcher, ambient mode,
+  Assistant, Play Store and others stay disabled; **Chromecast built-in stays enabled**.
+* Standby: logo uploaded to the hub appears on the TV; play → video; stop → back to the
+  logo (pixel-identical).
+* Display power: hub "off" puts the box to sleep (device-owner lock) and it **stays online**
+  to the hub while asleep (it holds the network awake); hub "on" wakes it to the player.
+  Tablet shows "Display off" on that TV. Schedules fire once per transition, catch up
+  within 30 min after a hub restart, and survive restarts (unit-tested).
+* Hub restart: all 9 TVs + tablet reconnect in ~1.3 s (resilience test).
+
+## Not verifiable without hardware
+
+* **HDMI-CEC itself**: the emulator has no HDMI, so no CEC service. The code path up to
+  "box sleeps / box wakes" is verified; that the TV follows over CEC (standby, power on,
+  input switch) is what `tools/cec-test.sh` checks on the real boxes and TVs. TV brands
+  name CEC differently (Anynet+, SimpLink, Bravia Sync, …) and it is often off by default.
+* Whether an onn box asleep for hours keeps its Ethernet up (some firmware drops the
+  network in deep sleep, which would stop "displays on" from reaching it).
+
+* Real 4K playback smoothness and actual frame sync between boxes (emulator decodes in software).
+* Whether onn firmware honours the 02:00–04:00 update window.
+* Guest casting (Chromecast) while the player is the home screen, and returning to the
+  player afterwards.
+* onn-specific preinstalled apps: send the first box's `provision-reports/` file.
+* Basic TV setup with the onn firmware, and `dpm set-device-owner` on it.

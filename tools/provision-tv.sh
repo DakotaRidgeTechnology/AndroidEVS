@@ -122,6 +122,26 @@ if [ "$KEEP_WIFI" = 0 ]; then
   if [ "$(sh settings get global wifi_on)" != 0 ]; then do_ a shell cmd wifi set-wifi-enabled disabled >/dev/null; echo "   Wi-Fi ${VERB}off (Ethernet only)"; fi
 fi
 
+say "HDMI-CEC (TV power and input follow the box)"
+# Box asleep -> TV standby; box awake -> TV on and switched to this input (One Touch Play).
+# Names differ by Android version: Android 12+ uses "cmd hdmi_control cec_setting", older
+# versions use global settings. Unknown names are skipped, never fatal.
+if sh service check hdmi_control | has "not found"; then
+  echo "   no HDMI-CEC service on this device (emulator?); skipping"
+else
+  put global hdmi_control_enabled 1
+  put global hdmi_control_auto_device_off_enabled 1   # Android 11 and older
+  cec() { # name value
+    local cur; cur="$(sh cmd hdmi_control cec_setting get "$1" 2>/dev/null | sed 's/.* = //')"
+    if [ -z "$cur" ] || [[ "$cur" == *rror* || "$cur" == *nknown* || "$cur" == *nvalid* ]]; then echo "   (no CEC setting $1 on this firmware)"; return 0; fi
+    if [ "${cur##* }" != "$2" ]; then do_ a shell cmd hdmi_control cec_setting set "$1" "$2" >/dev/null; echo "   cec $1: ${cur##* } -> $2"; fi
+  }
+  cec hdmi_cec_enabled 1
+  cec power_control_mode to_tv                            # sleep turns the TV off (not the soundbar)
+  cec power_state_change_on_active_source_lost none       # another input taking over must not sleep the box
+  cec set_menu_language 0                                 # the TV must not change the box's language
+fi
+
 say "De-bloat"
 strip() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" | grep -v '^$'; }
 KEEP="$(strip "$HERE/debloat/keep.txt")"
@@ -159,6 +179,7 @@ if [ "$DRY" = 0 ]; then
   [ "$OWNER" = 1 ] && check "player is device owner" "sh dpm list-owners | has $PKG"
   [ "$OWNER" = 1 ] && check "player holds the HOME role" "sh cmd role get-role-holders --user 0 android.app.role.HOME | has $PKG"
   check "Chromecast built-in present and enabled" "sh pm list packages -e | has package:com.google.android.apps.mediashell"
+  sh service check hdmi_control | has "not found" || check "HDMI-CEC on" "[ \"\$(sh settings get global hdmi_control_enabled)\" != 0 ]"
   check "screensaver off" "[ \"\$(sh settings get secure screensaver_enabled)\" = 0 ]"
   check "player in front" "sh dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | has $PKG"
 fi

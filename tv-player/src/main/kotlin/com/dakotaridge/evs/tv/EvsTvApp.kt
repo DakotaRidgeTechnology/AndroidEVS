@@ -31,6 +31,7 @@ class EvsTvApp : Application() {
     lateinit var hub: HubConnection
     lateinit var engine: PlaybackEngine
     lateinit var player: ExoPlayer
+    lateinit var power: DisplayPower
     var kioskStatus: List<String> = emptyList()
         private set
     lateinit var standbyCache: StandbyCache
@@ -61,9 +62,13 @@ class EvsTvApp : Application() {
             now = SystemClock::elapsedRealtime,
         )
         player = ExoPlayer.Builder(this).build()
-        engine = PlaybackEngine(player, hub, hubLocator, scope)
+        power = DisplayPower(this) { engine.stop() }
+        engine = PlaybackEngine(player, hub, hubLocator, scope, displayOn = { power.isOn })
         hub.start()
         engine.start()
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.Power>().collect { power.set(it.on) }
+        }
         scope.launch {
             hub.incoming.filterIsInstance<Message.Standby>().collect { msg ->
                 standby.value = withContext(Dispatchers.IO) {

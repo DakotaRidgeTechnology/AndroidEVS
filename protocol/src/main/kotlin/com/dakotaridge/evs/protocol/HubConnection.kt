@@ -33,6 +33,10 @@ class HubConnection(
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected
 
+    private val _lastError = MutableStateFlow<String?>(null)
+    /** Why the last connection attempt failed, for installers ("Connection refused", ...). */
+    val lastError: StateFlow<String?> = _lastError
+
     private val _incoming = MutableSharedFlow<Message>(extraBufferCapacity = 64)
     val incoming: SharedFlow<Message> = _incoming
 
@@ -47,6 +51,7 @@ class HubConnection(
                 try {
                     client.webSocket(url()) {
                         _connected.value = true
+                        _lastError.value = null
                         backoffMs = 1_000L
                         send(Frame.Text(hello().encode()))
                         val sender = launch { for (m in outbox) send(Frame.Text(m.encode())) }
@@ -74,6 +79,7 @@ class HubConnection(
                     }
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
+                    _lastError.value = (e.message ?: e::class.simpleName ?: "error").take(120)
                 }
                 _connected.value = false
                 delay(backoffMs)

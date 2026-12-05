@@ -1,0 +1,94 @@
+package com.dakotaridge.evs.controller
+
+import android.net.Uri
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.dakotaridge.evs.protocol.MediaSource
+import com.dakotaridge.evs.protocol.PlaybackState
+import com.dakotaridge.evs.protocol.StandbyInfo
+import com.dakotaridge.evs.protocol.Target
+import com.dakotaridge.evs.protocol.TvStatus
+import com.dakotaridge.evs.protocol.Zone
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders the real tablet screen at 10" tablet size (1920x1200, 240 dpi) with a realistic
+ * office, and saves the images to docs/screenshots. Run: ./gradlew :controller-tablet:testDebugUnitTest
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-hdpi")
+@OptIn(ExperimentalRoborazziApi::class)
+class TabletScreenshots {
+    @get:Rule val compose = createComposeRule()
+
+    private val noActions = object : ControlActions {
+        override fun send(target: Target, source: MediaSource, loop: Boolean) {}
+        override fun move(fromTvId: String, to: Target, stopSource: Boolean) {}
+        override fun stop(target: Target) {}
+        override fun assign(tvId: String, name: String, zone: Zone?) {}
+        override fun uploadStandby(uri: Uri) {}
+        override fun resetStandby() {}
+        override fun setHubAddress(url: String?) {}
+        override fun setPower(target: Target, on: Boolean) {}
+        override fun setSchedules(schedules: List<com.dakotaridge.evs.protocol.PowerSchedule>) {}
+    }
+
+    private val reel = MediaSource.HubFile("reel.mp4", title = "Spring product reel.mp4")
+    private val office = (1..7).map {
+        TvStatus("perim-$it", "Perimeter $it", Zone.PERIMETER, online = true, model = "onn 4K Pro",
+            playback = PlaybackState(reel, playing = true, positionMs = 12_000))
+    } + listOf(
+        TvStatus("front", "Front desk", Zone.FRONT_DESK, online = true, model = "onn 4K Pro"),
+        // Display put to sleep over HDMI-CEC (e.g. by the evening schedule).
+        TvStatus("front-2", "Lobby", Zone.FRONT_DESK, online = true, model = "onn 4K Pro",
+            playback = PlaybackState(displayOn = false)),
+        TvStatus("conf", "Conference room", Zone.CONFERENCE_ROOM, online = true, model = "onn 4K Pro",
+            playback = PlaybackState(externalActivity = "Guest casting (Chromecast)")),
+        TvStatus("new", "New TV 7f3a", null, online = true, model = "onn 4K Pro"),
+    )
+    private val logo = StandbyInfo("0323bff2749f62a1", StandbyInfo.Kind.IMAGE, "image/png", 31_062, "acme-logo.png")
+    private val connected = ControlUiState(true, null, "ws://192.168.1.10:8080/ws", office, logo)
+
+    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false) {
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                ControlScreen(state, noActions, mutableStateOf(input), initialSelected = selected, openMenuFor = menuFor, schedulesOpen = mutableStateOf(schedules))
+            }
+        }
+        compose.waitForIdle()
+        captureScreenRoboImage("${System.getProperty("evs.screenshotDir")}/$name.png")
+    }
+
+    @Test fun dashboard() = shot("tablet-1-dashboard", connected)
+
+    @Test fun sendYouTubeToSelected() = shot(
+        "tablet-2-send-youtube", connected,
+        input = "https://youtu.be/dQw4w9WgXcQ", selected = setOf("front", "perim-1"),
+    )
+
+    @Test fun tvMenu() = shot("tablet-3-tv-menu", connected, menuFor = "perim-3")
+
+    @Test fun hubOffline() = shot(
+        "tablet-4-hub-offline",
+        connected.copy(connected = false, connectionError = "Connection refused", fleet = office.map { it.copy(online = false) }),
+    )
+
+    @Test fun displaySchedule() = shot(
+        "tablet-5-display-schedule",
+        connected.copy(schedules = listOf(
+            defaultSchedule(Zone.PERIMETER).copy(enabled = true, onAt = "07:30", offAt = "18:30"),
+            defaultSchedule(Zone.FRONT_DESK).copy(enabled = true, onAt = "07:00", offAt = "19:00", days = setOf(1, 2, 3, 4, 5, 6)),
+        )),
+        schedules = true,
+    )
+}

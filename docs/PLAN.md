@@ -69,6 +69,18 @@ URLs. YouTube (embedded player) is best-effort only; web pages are not time-base
 * If guests use a separate Wi-Fi, the router must forward mDNS between networks for
   Chromecast discovery.
 
+## Hub hardware
+
+Use a **mini PC**: Intel N100/N150 class, 16 GB RAM, 256–512 GB NVMe SSD, gigabit
+Ethernet (about $150–220), running Ubuntu Server. Set *power on after AC loss* in the BIOS.
+
+* Uploaded videos will need converting to formats every box plays smoothly. The N100's
+  hardware video encoder does that quickly; a Raspberry Pi 5 has no hardware encoder.
+* Storage: the media library on an SSD, not an SD card that can corrupt on power loss.
+* Headroom for the guest-sharing relay (WebRTC) and future features.
+* Power is similar to a Pi (6–10 W idle). A Pi 5 with an NVMe hat would run the core hub
+  but leaves no room for conversion or screen-share relaying.
+
 ## Modules
 
 | Module | What |

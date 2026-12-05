@@ -13,6 +13,9 @@ import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondFile
+import com.dakotaridge.evs.protocol.Target
+import com.dakotaridge.evs.protocol.Zone
+import io.ktor.server.routing.post
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.put
 import io.ktor.server.application.Application
@@ -34,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
+import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
 
 fun Application.hubModule(fleet: Fleet, mediaDir: File, standby: StandbyStore = StandbyStore(File(mediaDir, ".standby"))) {
@@ -46,6 +50,16 @@ fun Application.hubModule(fleet: Fleet, mediaDir: File, standby: StandbyStore = 
     launch {
         while (true) { delay(1_000); fleet.expireSilent() }
     }
+    val scheduler = PowerScheduler()
+    launch {
+        while (true) {
+            for (ev in scheduler.due(fleet.schedules, LocalDateTime.now())) {
+                val n = fleet.setPower(ev.schedule.target, ev.on)
+                this@hubModule.environment.log.info("Schedule {}: displays {} ({} TVs)", ev.schedule.id, if (ev.on) "on" else "off", n ?: 0)
+            }
+            delay(15_000)
+        }
+    }
 
     routing {
         get("/health") { call.respondText("ok") }
@@ -56,6 +70,22 @@ fun Application.hubModule(fleet: Fleet, mediaDir: File, standby: StandbyStore = 
             )
         }
         staticFiles("/media", mediaDir)
+
+        // Display power for scripts and testing: POST /api/power?on=false&zone=perimeter
+        // (or &tv=<id>, or neither for all TVs).
+        post("/api/power") {
+            val q = call.request.queryParameters
+            val on = q["on"]?.toBooleanStrictOrNull()
+                ?: return@post call.respondText("on=true|false required", status = HttpStatusCode.BadRequest)
+            val target = when {
+                q["tv"] != null -> Target.Tv(q["tv"]!!)
+                q["zone"] != null -> Zone.entries.firstOrNull { it.name.equals(q["zone"]!!.replace("-", "_"), ignoreCase = true) }?.let { Target.InZone(it) }
+                    ?: return@post call.respondText("zone: ${Zone.entries.joinToString { it.name.lowercase() }}", status = HttpStatusCode.BadRequest)
+                else -> Target.All
+            }
+            val n = fleet.setPower(target, on) ?: return@post call.respondText("no online TVs match", status = HttpStatusCode.NotFound)
+            call.respondText("displays ${if (on) "on" else "off"}: $n TV(s)")
+        }
 
         // Company standby screen. Upload: PUT the raw file with its Content-Type, and the
         // original file name in X-File-Name. Served at a versioned path for caching.

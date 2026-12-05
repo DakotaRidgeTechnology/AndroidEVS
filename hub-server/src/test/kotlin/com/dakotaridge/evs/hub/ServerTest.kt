@@ -11,6 +11,7 @@ import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
+import io.ktor.client.request.post
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
@@ -59,6 +60,7 @@ class ServerTest {
             say(Message.ControllerConnect("tablet"))
             assertEquals(1, assertIs<Message.Fleet>(next()).tvs.size)
             assertIs<Message.Standby>(next())
+            assertIs<Message.Schedules>(next())
             say(Message.AssignTv("tv1", "Perimeter 1", Zone.PERIMETER))
             assertEquals(Zone.PERIMETER, assertIs<Message.Fleet>(next()).tvs.single().zone)
             say(Message.SendContent(Target.InZone(Zone.PERIMETER), MediaSource.HubFile("reel.mp4")))
@@ -74,5 +76,26 @@ class ServerTest {
         val ranged = client.get("/media/reel.mp4") { header("Range", "bytes=10-19") }
         assertEquals(HttpStatusCode.PartialContent, ranged.status)
         assertTrue("\"tvId\":\"tv1\"" in client.get("/api/fleet").bodyAsText())
+    }
+
+    @Test
+    fun powerApiTurnsZoneDisplaysOff() = testApplication {
+        val fleet = Fleet()
+        application { hubModule(fleet, Files.createTempDirectory("media").toFile()) }
+        val client = createClient { install(WebSockets) }
+        assertEquals(HttpStatusCode.BadRequest, client.post("/api/power?zone=perimeter").status)
+        assertEquals(HttpStatusCode.NotFound, client.post("/api/power?on=false&zone=perimeter").status, "no TVs yet")
+
+        client.webSocket("/ws") {
+            say(Message.TvConnect(TvHello("tv1", "sim", "1")))
+            assertIs<Message.Standby>(next())
+            fleet.handleControl(Message.AssignTv("tv1", "Perimeter 1", Zone.PERIMETER))
+            assertEquals(HttpStatusCode.BadRequest, client.post("/api/power?on=false&zone=lobby").status)
+            val r = client.post("/api/power?on=false&zone=perimeter")
+            assertEquals("displays off: 1 TV(s)", r.bodyAsText())
+            assertEquals(Message.Power(false), next())
+            client.post("/api/power?on=true")
+            assertEquals(Message.Power(true), next())
+        }
     }
 }

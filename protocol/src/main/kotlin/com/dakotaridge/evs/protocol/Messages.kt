@@ -37,6 +37,14 @@ sealed interface Message {
     @Serializable @SerialName("stop")
     data class Stop(val target: Target) : Message
 
+    /** Turn displays on or off now (HDMI-CEC via the box). */
+    @Serializable @SerialName("set_power")
+    data class SetPower(val target: Target, val on: Boolean) : Message
+
+    /** Replace all power schedules. */
+    @Serializable @SerialName("set_schedules")
+    data class SetSchedules(val schedules: List<PowerSchedule>) : Message
+
     @Serializable @SerialName("assign_tv")
     data class AssignTv(val tvId: String, val name: String, val zone: Zone?) : Message
 
@@ -53,9 +61,16 @@ sealed interface Message {
     @Serializable @SerialName("stop_playback")
     data object StopPlayback : Message
 
+    /** Wake (TV on, input switched to the box) or sleep (TV standby). */
+    @Serializable @SerialName("power")
+    data class Power(val on: Boolean) : Message
+
     // ---- hub -> controller ----
     @Serializable @SerialName("fleet")
     data class Fleet(val tvs: List<TvStatus>) : Message
+
+    @Serializable @SerialName("schedules")
+    data class Schedules(val schedules: List<PowerSchedule>) : Message
 
     // ---- hub -> TVs and controllers ----
     /** The current standby screen; null means the built-in default. Sent on connect and on change. */
