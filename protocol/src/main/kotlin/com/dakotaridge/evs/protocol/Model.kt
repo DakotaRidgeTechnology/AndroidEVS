@@ -12,7 +12,14 @@ data class ZoneInfo(
     /** Stable id, kept when the zone is renamed. */
     val id: String,
     val name: String,
-)
+    /**
+     * Guests may share to this zone from the guest page. Null (never set): on for
+     * Perimeter and Conference room, off elsewhere.
+     */
+    val guests: Boolean? = null,
+) {
+    val guestsAllowed: Boolean get() = guests ?: (id == Zones.PERIMETER || id == Zones.CONFERENCE_ROOM)
+}
 
 /** The zones a new hub starts with: the office as first installed. */
 object Zones {
@@ -65,6 +72,10 @@ sealed interface MediaSource {
     /** A YouTube video, shown through YouTube's embedded player. Best-effort sync only. */
     @Serializable @SerialName("youtube")
     data class YouTube(val videoId: String, override val title: String = "YouTube $videoId") : MediaSource
+
+    /** A photo in the hub's media library (e.g. a guest upload), shown full screen. */
+    @Serializable @SerialName("hub_image")
+    data class HubImage(val path: String, override val title: String = path) : MediaSource
 
     /** A web page shown full screen. */
     @Serializable @SerialName("web_page")

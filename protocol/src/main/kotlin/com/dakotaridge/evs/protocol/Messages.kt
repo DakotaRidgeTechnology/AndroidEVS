@@ -93,6 +93,13 @@ sealed interface Message {
     @Serializable @SerialName("placement")
     data class Placement(val name: String, val zone: String?) : Message
 
+    /**
+     * How guests share to this TV: the guest page's address and today's code, shown on the
+     * standby screen. Null [code]: guests can't share here. Sent on connect and on change.
+     */
+    @Serializable @SerialName("guest_info")
+    data class GuestInfo(val host: String?, val code: String?) : Message
+
     /** Wake (TV on, input switched to the box) or sleep (TV standby). */
     @Serializable @SerialName("power")
     data class Power(val on: Boolean) : Message

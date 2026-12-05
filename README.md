@@ -61,7 +61,28 @@ layout, DNS record and firewall rules: **[docs/NETWORK.md](docs/NETWORK.md)**.
 GoDaddy only allows its API on some accounts. If it refuses, a one-time CNAME to a free
 Cloudflare zone keeps everything automatic: see NETWORK.md, *GoDaddy without API access*.
 
-The page itself is a placeholder until the share portal is built (see PLAN, phase 6).
+### Guest sharing
+
+On the page, a guest types the **4-digit code** shown in the corner of the screens' standby
+screen, picks a zone or one screen, and shares a **video or photo** from their phone or
+laptop (synced across the zone) or a **link** (YouTube, a video URL, a web page). It stays
+on until they press *Stop* (or someone sends something else). Screen sharing and AirPlay
+are next.
+
+* The code is the same on every screen, changes at midnight, and changes at once after 30
+  wrong tries from anywhere; one device gets 5 tries per 5 minutes. A guest who typed it
+  stays in until it changes.
+* Guests can share only to zones that allow it: by default Perimeter and Conference room.
+  The code shows only on those screens.
+* Guest files are kept a day, under `/var/lib/evs/media/guest`. Videos up to 3 GB
+  (MP4, MOV, WebM), photos up to 50 MB (JPEG, PNG, WebP, HEIC).
+
+Until the tablet has it, from the hub:
+```bash
+curl localhost:8080/api/guest                                   # today's code, and which zones allow guests
+curl -X POST localhost:8080/api/guest/rotate                    # new code now
+curl -X POST 'localhost:8080/api/zones/front_desk/guests?on=true'   # let guests share to a zone (on=false: stop)
+```
 
 ### Backups, and replacing the hub
 

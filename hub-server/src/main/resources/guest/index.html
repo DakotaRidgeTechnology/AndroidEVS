@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1120">
+<title>Share to the screens</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:#0b1120;color:#e2e8f0;font:17px/1.45 system-ui,-apple-system,sans-serif}
+  main{max-width:34rem;margin:0 auto;padding:1.5rem 1.1rem 3rem}
+  header{text-align:center;margin-bottom:1.2rem}
+  header img{max-width:12rem;max-height:5rem;margin-bottom:.8rem}
+  h1{font-size:1.6rem;margin:.1rem 0}
+  h2{font-size:1rem;color:#94a3b8;font-weight:600;margin:1.6rem 0 .6rem;text-transform:uppercase;letter-spacing:.04em}
+  p{color:#94a3b8;margin:.3rem 0}
+  .card{background:#111a2e;border:1px solid #1e293b;border-radius:14px;padding:1rem;margin-bottom:.8rem}
+  input[type=text],input[type=url]{width:100%;padding:.8rem .9rem;border-radius:10px;border:1px solid #334155;background:#0b1120;color:#e2e8f0;font-size:1rem}
+  #code{font-size:2rem;text-align:center;letter-spacing:.5em;padding-left:1.4rem}
+  button{font:inherit;border:0;border-radius:10px;padding:.8rem 1.1rem;background:#2563eb;color:#fff;font-weight:600;cursor:pointer}
+  button.secondary{background:#1e293b;color:#e2e8f0}
+  button.stop{background:#b91c1c}
+  button:disabled{opacity:.45;cursor:default}
+  .row{display:flex;gap:.6rem;margin-top:.7rem}
+  .row>*{flex:1}
+  .zone{margin-bottom:.9rem}
+  .zone-name{font-weight:600;margin-bottom:.4rem}
+  .chips{display:flex;flex-wrap:wrap;gap:.45rem}
+  .chip{padding:.5rem .8rem;border-radius:999px;border:1px solid #334155;background:#0b1120;color:#e2e8f0;font-weight:500}
+  .chip.on{background:#2563eb;border-color:#2563eb;color:#fff}
+  .chip.off{opacity:.45}
+  .msg{min-height:1.4rem;margin-top:.7rem;color:#94a3b8}
+  .msg.err{color:#fca5a5}.msg.ok{color:#86efac}
+  progress{width:100%;height:.6rem;margin-top:.7rem;display:none}
+  .hidden{display:none}
+  small{color:#64748b}
+  label.file{display:block;text-align:center;padding:.9rem;border:1px dashed #475569;border-radius:10px;cursor:pointer;color:#cbd5e1}
+  label.file input{display:none}
+</style></head>
+<body><main>
+<header>
+  {{LOGO}}
+  <h1>Share to the screens</h1>
+  <p id="sub">Show a video, a photo or a link on the displays.</p>
+</header>
+
+<section id="join" class="hidden">
+  <div class="card">
+    <p>Type the code shown on the screen.</p>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="4" pattern="[0-9]*" aria-label="Code">
+    <div class="row"><button id="joinBtn">Continue</button></div>
+    <div id="joinMsg" class="msg"></div>
+  </div>
+</section>
+
+<section id="share" class="hidden">
+  <h2>1. Pick the screens</h2>
+  <div id="zones" class="card"></div>
+
+  <h2>2. Share</h2>
+  <div class="card">
+    <label class="file">Choose a video or photo<input id="file" type="file" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,image/heic"></label>
+    <progress id="prog" max="100" value="0"></progress>
+  </div>
+  <div class="card">
+    <input id="link" type="url" placeholder="Paste a YouTube, video or web link" autocomplete="off">
+    <div class="row"><button id="linkBtn">Show link</button></div>
+  </div>
+  <div class="card">
+    <button class="secondary" disabled style="width:100%">Share my screen (coming soon)</button>
+  </div>
+  <div class="row"><button id="stopBtn" class="stop">Stop sharing on these screens</button></div>
+  <div id="msg" class="msg"></div>
+</section>
+
+<p style="text-align:center;margin-top:2rem"><small>{{HOST}}</small></p>
+</main>
+<script>
+(function () {
+  var target = null; // {zone: id} or {tv: id}
+  var el = function (id) { return document.getElementById(id); };
+
+  function say(id, text, kind) { var m = el(id); m.textContent = text || ""; m.className = "msg" + (kind ? " " + kind : ""); }
+
+  function api(method, path, body, headers) {
+    return fetch("/guest/api/" + path, { method: method, body: body, headers: headers || {}, credentials: "same-origin" })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.status = r.status; return j; }); });
+  }
+
+  function show(which) {
+    el("join").classList.toggle("hidden", which !== "join");
+    el("share").classList.toggle("hidden", which !== "share");
+  }
+
+  function load() {
+    api("GET", "screens").then(function (zones) {
+      if (zones.status === 401) { show("join"); el("code").focus(); return; }
+      show("share");
+      draw(Array.isArray(zones) ? zones : []);
+    }).catch(function () { show("join"); });
+  }
+
+  function chip(label, key, on, online) {
+    var b = document.createElement("button");
+    b.className = "chip" + (on ? " on" : "") + (online ? "" : " off");
+    b.textContent = label;
+    b.onclick = function () { target = key; load(); };
+    return b;
+  }
+
+  function draw(zones) {
+    var box = el("zones"); box.textContent = "";
+    if (!zones.length) { box.textContent = "No screens are open to guests right now."; return; }
+    if (!target) target = { zone: zones[0].id };
+    zones.forEach(function (z) {
+      var d = document.createElement("div"); d.className = "zone";
+      var n = document.createElement("div"); n.className = "zone-name"; n.textContent = z.name; d.appendChild(n);
+      var chips = document.createElement("div"); chips.className = "chips";
+      if (z.tvs.length > 1) chips.appendChild(chip("All " + z.tvs.length + " screens", { zone: z.id }, target.zone === z.id, true));
+      z.tvs.forEach(function (t) {
+        var key = z.tvs.length > 1 ? { tv: t.id } : { zone: z.id };
+        var on = z.tvs.length > 1 ? target.tv === t.id : target.zone === z.id;
+        chips.appendChild(chip(t.name + (t.showing ? " ▶" : ""), key, on, t.online));
+      });
+      d.appendChild(chips); box.appendChild(d);
+    });
+  }
+
+  function query() { return target.tv ? "tv=" + encodeURIComponent(target.tv) : "zone=" + encodeURIComponent(target.zone); }
+
+  function result(r, okText) {
+    if (r.status === 401) { show("join"); return; }
+    say("msg", r.ok ? okText : (r.message || "That didn't work"), r.ok ? "ok" : "err");
+    if (r.ok) setTimeout(load, 1500);
+  }
+
+  el("joinBtn").onclick = function () {
+    var code = el("code").value.replace(/\D/g, "");
+    if (code.length !== 4) { say("joinMsg", "The code has 4 digits", "err"); return; }
+    api("POST", "join", JSON.stringify({ code: code }), { "Content-Type": "application/json" }).then(function (r) {
+      if (r.ok) { say("joinMsg", ""); load(); } else say("joinMsg", r.message, "err");
+    });
+  };
+  el("code").addEventListener("keydown", function (e) { if (e.key === "Enter") el("joinBtn").click(); });
+
+  el("linkBtn").onclick = function () {
+    var link = el("link").value.trim();
+    if (!link) { say("msg", "Paste a link first", "err"); return; }
+    var body = { link: link }; if (target.tv) body.tv = target.tv; else body.zone = target.zone;
+    api("POST", "link", JSON.stringify(body), { "Content-Type": "application/json" }).then(function (r) { result(r, "On the screens now"); });
+  };
+
+  el("stopBtn").onclick = function () {
+    var body = target.tv ? { tv: target.tv } : { zone: target.zone };
+    api("POST", "stop", JSON.stringify(body), { "Content-Type": "application/json" }).then(function (r) { result(r, "Stopped"); });
+  };
+
+  el("file").onchange = function () {
+    var f = this.files[0]; if (!f) return;
+    var type = f.type || (/\.mov$/i.test(f.name) ? "video/quicktime" : /\.heic$/i.test(f.name) ? "image/heic" : "");
+    var x = new XMLHttpRequest(), p = el("prog");
+    x.open("PUT", "/guest/api/upload?" + query() + "&name=" + encodeURIComponent(f.name));
+    x.setRequestHeader("Content-Type", type);
+    x.upload.onprogress = function (e) { if (e.lengthComputable) { p.style.display = "block"; p.value = 100 * e.loaded / e.total; } };
+    x.onload = function () {
+      p.style.display = "none"; el("file").value = "";
+      var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
+      r.status = x.status; result(r, "On the screens now");
+    };
+    x.onerror = function () { p.style.display = "none"; say("msg", "Upload failed: check the Wi-Fi and try again", "err"); };
+    say("msg", "Uploading " + f.name + "…");
+    x.send(f);
+  };
+
+  load();
+})();
+</script>
+</body></html>

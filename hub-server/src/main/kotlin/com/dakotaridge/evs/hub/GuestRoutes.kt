@@ -1,0 +1,157 @@
+package com.dakotaridge.evs.hub
+
+import com.dakotaridge.evs.protocol.ContentParser
+import com.dakotaridge.evs.protocol.MediaSource
+import com.dakotaridge.evs.protocol.Message
+import com.dakotaridge.evs.protocol.Target
+import io.ktor.http.ContentType
+import io.ktor.http.Cookie
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.plugins.origin
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.put
+import io.ktor.utils.io.jvm.javaio.copyTo
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
+import java.io.File
+import java.security.SecureRandom
+
+private val log = LoggerFactory.getLogger("evs-guest")
+private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+const val GUEST_COOKIE = "evs_guest"
+
+@Serializable private data class JoinRequest(val code: String)
+@Serializable private data class ShareRequest(val zone: String? = null, val tv: String? = null, val link: String? = null)
+@Serializable data class GuestTv(val id: String, val name: String, val online: Boolean, val showing: String?)
+@Serializable data class GuestZone(val id: String, val name: String, val tvs: List<GuestTv>)
+@Serializable private data class Reply(val ok: Boolean, val message: String? = null)
+
+/** What guests may upload, by Content-Type: file extension and largest size. */
+internal object GuestUploads {
+    private const val MB = 1024L * 1024
+    val types = mapOf(
+        "video/mp4" to ("mp4" to 3_000 * MB), "video/quicktime" to ("mov" to 3_000 * MB),
+        "video/webm" to ("webm" to 3_000 * MB),
+        "image/jpeg" to ("jpg" to 50 * MB), "image/png" to ("png" to 50 * MB),
+        "image/webp" to ("webp" to 50 * MB), "image/heic" to ("heic" to 50 * MB),
+    )
+    const val KEEP_MS = 24 * 3600_000L
+
+    /** Uploads older than a day go; guests' files aren't kept. */
+    fun cleanUp(dir: File, now: Long = System.currentTimeMillis()) {
+        dir.listFiles()?.filter { now - it.lastModified() > KEEP_MS }?.forEach { it.delete() }
+    }
+}
+
+/**
+ * The guest page's API, under /guest/api: the only API reachable from the guest network.
+ * Everything except /join needs the cookie that /join gives for the right code.
+ */
+fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File) {
+    val uploads = File(mediaDir, "guest")
+    val random = SecureRandom()
+
+    post("/guest/api/join") {
+        val req = runCatching { json.decodeFromString(JoinRequest.serializer(), call.receiveText()) }.getOrNull()
+            ?: return@post call.reply(HttpStatusCode.BadRequest, "Type the code shown on the screen")
+        when (val r = access.join(req.code, call.request.origin.remoteHost)) {
+            is GuestAccess.Join.Ok -> {
+                call.response.cookies.append(Cookie(GUEST_COOKIE, r.token, path = "/guest", secure = true, httpOnly = true,
+                    extensions = mapOf("SameSite" to "Strict")))
+                call.reply(HttpStatusCode.OK, null)
+            }
+            GuestAccess.Join.WrongCode -> call.reply(HttpStatusCode.Forbidden, "That's not the code on the screen")
+            is GuestAccess.Join.Wait -> call.reply(HttpStatusCode.TooManyRequests, "Too many tries: wait ${r.seconds} s")
+        }
+    }
+
+    get("/guest/api/screens") {
+        if (!call.isGuest(access)) return@get call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
+        val zones = fleet.guestZones().map { (z, tvs) ->
+            GuestZone(z.id, z.name, tvs.map { GuestTv(it.tvId, it.name, it.online, it.playback.source?.title) })
+        }
+        call.respondText(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(GuestZone.serializer()), zones), ContentType.Application.Json)
+    }
+
+    post("/guest/api/link") {
+        if (!call.isGuest(access)) return@post call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
+        val req = runCatching { json.decodeFromString(ShareRequest.serializer(), call.receiveText()) }.getOrNull()
+            ?: return@post call.reply(HttpStatusCode.BadRequest, "Bad request")
+        val target = fleet.guestTarget(req.zone, req.tv) ?: return@post call.reply(HttpStatusCode.Forbidden, "Guests can't share to that screen")
+        // Guests share links from the internet, never files from the hub's library.
+        val source = ContentParser.parse(req.link ?: "")?.takeUnless { it is MediaSource.HubFile }
+            ?: return@post call.reply(HttpStatusCode.BadRequest, "Paste a YouTube, video or web link (starting with https://)")
+        call.send(fleet, target, source, loop = false)
+    }
+
+    // Upload: PUT the raw file with its Content-Type; ?zone= or ?tv=, &name= the file name.
+    put("/guest/api/upload") {
+        if (!call.isGuest(access)) return@put call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
+        val q = call.request.queryParameters
+        val target = fleet.guestTarget(q["zone"], q["tv"]) ?: return@put call.reply(HttpStatusCode.Forbidden, "Guests can't share to that screen")
+        val type = call.request.headers[HttpHeaders.ContentType]?.substringBefore(';')?.trim()?.lowercase() ?: ""
+        val (ext, max) = GuestUploads.types[type]
+            ?: return@put call.reply(HttpStatusCode.UnsupportedMediaType, "Videos (MP4, MOV, WebM) and photos (JPEG, PNG, WebP, HEIC) only")
+        call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()?.let {
+            if (it > max) return@put call.reply(HttpStatusCode.PayloadTooLarge, "That file is too big (limit ${max / (1024 * 1024)} MB)")
+        }
+        uploads.mkdirs()
+        GuestUploads.cleanUp(uploads)
+        val id = ByteArray(9).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        val file = File(uploads, "$id.$ext")
+        val part = File(uploads, "$id.part")
+        try {
+            part.outputStream().use { out -> LimitedOutput(out, max).use { call.receiveChannel().copyTo(it) } }
+        } catch (e: LimitedOutput.TooBig) {
+            part.delete(); return@put call.reply(HttpStatusCode.PayloadTooLarge, "That file is too big (limit ${max / (1024 * 1024)} MB)")
+        } catch (e: Exception) {
+            part.delete(); throw e
+        }
+        if (part.length() == 0L) { part.delete(); return@put call.reply(HttpStatusCode.BadRequest, "The file is empty") }
+        part.renameTo(file)
+        val title = (q["name"] ?: file.name).take(80)
+        val source = if (type.startsWith("image/")) MediaSource.HubImage("guest/${file.name}", title)
+        else MediaSource.HubFile("guest/${file.name}", title)
+        call.send(fleet, target, source, loop = source is MediaSource.HubFile)
+    }
+
+    post("/guest/api/stop") {
+        if (!call.isGuest(access)) return@post call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
+        val req = runCatching { json.decodeFromString(ShareRequest.serializer(), call.receiveText()) }.getOrNull()
+            ?: return@post call.reply(HttpStatusCode.BadRequest, "Bad request")
+        val target = fleet.guestTarget(req.zone, req.tv) ?: return@post call.reply(HttpStatusCode.Forbidden, "Guests can't share to that screen")
+        fleet.handleControl(Message.Stop(target))
+        log.info("Guest {} stopped {}", call.request.origin.remoteHost, target)
+        call.reply(HttpStatusCode.OK, null)
+    }
+}
+
+private suspend fun ApplicationCall.send(fleet: Fleet, target: Target, source: MediaSource, loop: Boolean) {
+    val error = fleet.handleControl(Message.SendContent(target, source, synced = true, loop = loop))
+    if (error != null) return reply(HttpStatusCode.Conflict, if ("online" in error) "That screen is off or offline right now" else error)
+    log.info("Guest {} shared {} to {}", request.origin.remoteHost, source.title, target)
+    reply(HttpStatusCode.OK, null)
+}
+
+private fun ApplicationCall.isGuest(access: GuestAccess) = access.isValid(request.cookies[GUEST_COOKIE])
+
+private suspend fun ApplicationCall.reply(status: HttpStatusCode, message: String?) =
+    respondText(json.encodeToString(Reply.serializer(), Reply(status.value < 300, message)), ContentType.Application.Json, status)
+
+/** Stops a write past [max] bytes, so a missing or false Content-Length can't fill the disk. */
+private class LimitedOutput(private val out: java.io.OutputStream, private val max: Long) : java.io.OutputStream() {
+    class TooBig : java.io.IOException("too big")
+    private var n = 0L
+    override fun write(b: Int) { if (++n > max) throw TooBig(); out.write(b) }
+    override fun write(b: ByteArray, off: Int, len: Int) { n += len; if (n > max) throw TooBig(); out.write(b, off, len) }
+    override fun flush() = out.flush()
+    override fun close() = out.flush()
+}

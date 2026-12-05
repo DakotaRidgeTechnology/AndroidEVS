@@ -45,9 +45,21 @@ fun Application.hubModule(
     standby: StandbyStore = StandbyStore(File(mediaDir, ".standby")),
     guestPort: Int? = null,
     publicHost: String? = null,
+    guests: GuestAccess = GuestAccess(),
 ) {
     fleet.standby = standby.current
     guestPort?.let { guestPortGuard(it) }
+    // The screens show the guest page and code only when guests can reach the page.
+    val shownHost = publicHost?.takeIf { guestPort != null }
+    guests.onCodeChanged = { fleet.setGuestAccess(shownHost, it) }
+    fleet.setGuestAccess(shownHost, guests.code)
+    launch {
+        while (true) {
+            guests.tick()
+            GuestUploads.cleanUp(File(mediaDir, "guest"))
+            delay(60_000)
+        }
+    }
     install(WebSockets) {
         pingPeriod = 15.seconds
         timeout = 30.seconds
@@ -118,6 +130,21 @@ fun Application.hubModule(
             call.response.header(HttpHeaders.CacheControl, "public, max-age=31536000, immutable")
             call.respondFile(standby.fileFor(info))
         }
+        // Guest sharing, for scripts and before the tablet: the current code, a new code,
+        // and which zones guests may share to (POST /api/zones/perimeter/guests?on=false).
+        get("/api/guest") {
+            call.respondText("code ${guests.code}${shownHost?.let { " at https://$it" } ?: " (guest page off: no certificate yet)"}\n" +
+                fleet.zones.joinToString("") { "${it.id}: guests ${if (it.guestsAllowed) "on" else "off"}\n" })
+        }
+        post("/api/guest/rotate") { guests.rotate(); call.respondText("new code ${guests.code}") }
+        post("/api/zones/{zone}/guests") {
+            val on = call.request.queryParameters["on"]?.toBooleanStrictOrNull()
+                ?: return@post call.respondText("on=true|false required", status = HttpStatusCode.BadRequest)
+            if (!fleet.setZoneGuests(call.parameters["zone"]!!, on))
+                return@post call.respondText("zone: ${fleet.zones.joinToString { it.id }}", status = HttpStatusCode.NotFound)
+            call.respondText("guests ${if (on) "on" else "off"}")
+        }
+        guestRoutes(fleet, guests, mediaDir)
         webSocket("/ws") { handleSession(fleet) }
     }
 }

@@ -108,6 +108,7 @@ private fun TvScreen(app: EvsTvApp) {
         when (val s = screen) {
             Screen.Video -> VideoSurface(app)
             is Screen.Web -> WebSurface(s.url)
+            is Screen.Image -> RemoteImage(s.url)
             Screen.Idle -> StandbyScreen(app, connected)
         }
         IdentityOverlay(app)
@@ -168,6 +169,7 @@ private fun WebSurface(url: String) {
 private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
     val standby by app.standby.collectAsStateWithLifecycle()
     val placement by app.placement.collectAsStateWithLifecycle()
+    val guest by app.guestInfo.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         when (standby?.info?.kind) {
             StandbyInfo.Kind.IMAGE -> StandbyImage(standby!!.file)
@@ -175,6 +177,22 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
             null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("EVS Player", color = Color.White, fontSize = 40.sp)
                 Text("Upload a standby logo or video from the tablet", color = Color.Gray, fontSize = 20.sp)
+            }
+        }
+        // How guests share here: readable from a seat, out of the way of the logo.
+        guest?.let { g ->
+            val host = g.host
+            val code = g.code
+            if (code != null && host != null) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
+                        .background(Color(0xB3000000), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(16.dp),
+                ) {
+                    Text("Share to this screen", color = Color(0xFF94A3B8), fontSize = 18.sp)
+                    Text(host, color = Color.White, fontSize = 26.sp)
+                    Text("Code  $code", color = Color.White, fontSize = 34.sp)
+                }
             }
         }
         // Which screen this is, so installers and staff can tell the boxes apart.
@@ -199,6 +217,24 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
                 modifier = Modifier.align(Alignment.BottomEnd).background(Color(0x99000000)).padding(8.dp),
             )
         }
+    }
+}
+
+/** A photo from the hub (guest upload), fitted to the screen. */
+@Composable
+private fun RemoteImage(url: String) {
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(null, url) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val tmp = File(context.cacheDir, "shown-image")
+                java.net.URL(url).openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                decodeForScreen(tmp)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        bitmap?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
     }
 }
 

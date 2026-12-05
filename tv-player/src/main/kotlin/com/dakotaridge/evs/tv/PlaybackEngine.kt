@@ -25,6 +25,7 @@ sealed interface Screen {
     data object Idle : Screen
     data object Video : Screen
     data class Web(val url: String) : Screen
+    data class Image(val url: String) : Screen
 }
 
 /**
@@ -77,6 +78,11 @@ class PlaybackEngine(
             is MediaSource.StreamUrl -> playVideo(s.url, cmd)
             is MediaSource.YouTube -> showWeb(youTubeEmbedUrl(s.videoId, cmd.loop))
             is MediaSource.WebPage -> showWeb(s.url)
+            is MediaSource.HubImage -> {
+                schedule = null
+                player.stop()
+                _screen.value = Screen.Image("${HubLocator.httpBase(hubLocator.url())}/media/${s.path}")
+            }
         }
         report()
     }

@@ -63,6 +63,17 @@ class Fleet(
     private class TvEntry(var status: TvStatus, var peer: Peer?, var lastSeen: Long) {
         /** What this TV was last told about its name and zone. */
         var placementSent: Message.Placement? = null
+        var guestInfoSent: Message.GuestInfo? = null
+    }
+
+    /** Guest page address and current code, shown on screens in zones guests may share to. */
+    private var guestHost: String? = null
+    private var guestCode: String? = null
+
+    @Synchronized
+    fun setGuestAccess(host: String?, code: String?) {
+        guestHost = host; guestCode = code
+        updateTvs()
     }
 
     private val tvs = LinkedHashMap<String, TvEntry>()
@@ -324,12 +335,49 @@ class Fleet(
     private fun broadcastFleet() {
         val msg = Message.Fleet(snapshot())
         controllers.forEach { it.send(msg) }
-        // Each TV shows its own name: tell the ones whose name or zone (or zone's name) changed.
+        updateTvs()
+    }
+
+    /** Tell each TV what it shows about itself (name, zone, guest code), when that changed. */
+    private fun updateTvs() {
         tvs.values.forEach { e ->
             val peer = e.peer ?: return@forEach
-            val p = Message.Placement(e.status.name, e.status.zone?.let { findZone(it)?.name })
+            val zone = e.status.zone?.let { findZone(it) }
+            val p = Message.Placement(e.status.name, zone?.name)
             if (p != e.placementSent) { peer.send(p); e.placementSent = p }
+            val g = Message.GuestInfo(guestHost, guestCode?.takeIf { guestHost != null && zone?.guestsAllowed == true })
+            if (g != e.guestInfoSent) { peer.send(g); e.guestInfoSent = g }
         }
+    }
+
+    // ---- guest sharing (the guest page on the HTTPS port) ----
+
+    /** The zones guests may share to, each with its TVs. */
+    @Synchronized
+    fun guestZones(): List<Pair<ZoneInfo, List<TvStatus>>> {
+        val all = snapshot()
+        return zones.filter { it.guestsAllowed }.map { z -> z to all.filter { it.zone == z.id } }
+    }
+
+    /**
+     * Resolve a guest's choice: a whole zone, or one TV in it. Null when the zone doesn't
+     * take guests or the TV isn't in such a zone.
+     */
+    @Synchronized
+    fun guestTarget(zone: String?, tvId: String?): Target? {
+        if (tvId != null) {
+            val tv = tvs[tvId]?.status ?: return null
+            return if (tv.zone?.let { findZone(it) }?.guestsAllowed == true) Target.Tv(tvId) else null
+        }
+        val z = zone?.let { findZone(it) }?.takeIf { it.guestsAllowed } ?: return null
+        return Target.InZone(z.id)
+    }
+
+    /** Turn guest sharing on or off for a zone. Returns false for an unknown zone. */
+    @Synchronized
+    fun setZoneGuests(zoneId: String, on: Boolean): Boolean {
+        val z = findZone(zoneId) ?: return false
+        return handleControl(Message.SaveZones(zones.map { if (it.id == z.id) it.copy(guests = on) else it })) == null
     }
 
     private fun saveAssignments() {

@@ -87,7 +87,7 @@ internal fun TvStatus.tileStatus(): TileStatus = when {
     !online -> TileStatus.OFFLINE
     !playback.displayOn -> TileStatus.DISPLAY_OFF
     playback.externalActivity != null -> TileStatus.CASTING
-    playback.source is MediaSource.WebPage -> TileStatus.SHOWING
+    playback.source is MediaSource.WebPage || playback.source is MediaSource.HubImage -> TileStatus.SHOWING
     playback.source != null -> TileStatus.PLAYING
     else -> TileStatus.STANDBY
 }
@@ -515,6 +515,7 @@ internal fun kindLabel(source: MediaSource): String = when (source) {
     is MediaSource.StreamUrl -> "Video stream"
     is MediaSource.YouTube -> "YouTube"
     is MediaSource.WebPage -> "Web page"
+    is MediaSource.HubImage -> "Photo"
 }
 
 /** A title that fits a tile: file names without folders, pages without the scheme. */
@@ -523,6 +524,7 @@ internal fun shortTitle(source: MediaSource): String = when (source) {
     is MediaSource.StreamUrl -> source.title.substringAfterLast('/').substringBefore('?').ifEmpty { source.title }
     is MediaSource.YouTube -> if (source.title.startsWith("YouTube ")) source.videoId else source.title
     is MediaSource.WebPage -> source.title.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
+    is MediaSource.HubImage -> source.title.substringAfterLast('/')
 }
 
 internal fun formatSize(bytes: Long): String = when {

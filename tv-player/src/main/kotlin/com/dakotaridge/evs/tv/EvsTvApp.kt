@@ -51,6 +51,8 @@ class EvsTvApp : Application() {
     }
     /** This TV's name and zone as the hub knows them, kept so they show before it connects. */
     val placement = MutableStateFlow<Message.Placement?>(null)
+    /** Guest page address and code, when guests may share to this TV's zone. */
+    val guestInfo = MutableStateFlow<Message.GuestInfo?>(null)
     var kioskStatus: List<String> = emptyList()
         private set
     lateinit var standbyCache: StandbyCache
@@ -107,6 +109,9 @@ class EvsTvApp : Application() {
                 placement.value = p
                 setup.edit().putString("shown_name", p.name).putString("shown_zone", p.zone).apply()
             }
+        }
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.GuestInfo>().collect { guestInfo.value = it }
         }
         scope.launch {
             hub.incoming.filterIsInstance<Message.Power>().collect { power.set(it.on) }
