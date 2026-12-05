@@ -1,0 +1,41 @@
+# EVS live relay (mediamtx): guests' shared screens -> the TVs, over WebRTC.
+# Installed as /etc/evs/mediamtx.yml by tools/install-hub.sh; run by evs-relay.service.
+#
+# Only the hub (127.0.0.1) may publish: guests' browsers reach the relay through the hub's
+# guest page, which checks the screen code first. The TVs play from port 8889 on the LAN.
+# Media goes on port 8189 (UDP, or TCP as a fallback): allow both from the guest Wi-Fi to
+# the hub (docs/NETWORK.md).
+logLevel: info
+
+authMethod: internal
+authInternalUsers:
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+        path:
+      - action: api
+  - user: any
+    pass:
+    ips: []
+    permissions:
+      - action: read
+        path:
+
+api: true
+apiAddress: 127.0.0.1:9997
+
+rtsp: false
+rtmp: false
+hls: false
+srt: false
+
+webrtc: true
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcIPsFromInterfaces: true
+
+paths:
+  all_others:

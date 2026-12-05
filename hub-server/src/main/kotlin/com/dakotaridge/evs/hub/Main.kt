@@ -62,7 +62,13 @@ fun main() {
             sslConnector(keyStore, Tls.ALIAS, { Tls.PASSWORD }, { Tls.PASSWORD }) { this.port = httpsPort; host = "0.0.0.0" }
         }
     }) {
-        hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost)
+        // Live relay for guests' screens (evs-relay.service); EVS_RELAY=off to leave it out.
+        val relay = if (System.getenv("EVS_RELAY") == "off") null else Relay(
+            api = System.getenv("EVS_RELAY_API") ?: "http://127.0.0.1:9997",
+            whip = System.getenv("EVS_RELAY_WHIP") ?: "http://127.0.0.1:8889",
+            playPort = System.getenv("EVS_RELAY_PORT")?.toIntOrNull() ?: 8889,
+        )
+        hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost, relay = relay)
     }.start(wait = true)
 }
 

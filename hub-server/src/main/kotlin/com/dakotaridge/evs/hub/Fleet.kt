@@ -1,6 +1,7 @@
 package com.dakotaridge.evs.hub
 
 import com.dakotaridge.evs.protocol.EvsJson
+import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.PlaybackState
 import com.dakotaridge.evs.protocol.PowerSchedule
@@ -161,6 +162,14 @@ class Fleet(
         entry.lastSeen = now()
         entry.status = entry.status.copy(playback = playback, online = entry.peer != null)
         broadcastFleet()
+    }
+
+    /** Stop the TVs that are showing [source]. Returns how many. */
+    @Synchronized
+    fun stopShowing(source: MediaSource): Int {
+        val ids = tvs.values.filter { it.peer != null && it.status.playback.source == source }.map { it.status.tvId }
+        ids.forEach { tvs[it]!!.peer!!.send(Message.StopPlayback) }
+        return ids.size
     }
 
     /**

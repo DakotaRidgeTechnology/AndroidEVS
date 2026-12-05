@@ -78,6 +78,11 @@ class PlaybackEngine(
             is MediaSource.StreamUrl -> playVideo(s.url, cmd)
             is MediaSource.YouTube -> showWeb(youTubeEmbedUrl(s.videoId, cmd.loop))
             is MediaSource.WebPage -> showWeb(s.url)
+            is MediaSource.LiveStream -> {
+                // The relay's own player page: WebRTC, retries until the stream is there.
+                val host = HubLocator.httpBase(hubLocator.url()).substringAfter("://").substringBeforeLast(':')
+                showWeb("http://$host:${s.port}/${s.path}/?controls=false&muted=false&autoplay=true&playsinline=true")
+            }
             is MediaSource.HubImage -> {
                 schedule = null
                 player.stop()

@@ -9,7 +9,7 @@ without any port being opened to the internet.
 | Network | What's on it | Can reach |
 |---|---|---|
 | **Screens** (e.g. VLAN 20, `10.20.0.0/24`) | Hub (fixed address, e.g. `10.20.0.10`), the 9 boxes (wired), the tablet (on a staff Wi-Fi name tied to this VLAN) | Internet; each other |
-| **Guest Wi-Fi** | Visitors' phones and laptops | Internet; **the hub on TCP 443 only** |
+| **Guest Wi-Fi** | Visitors' phones and laptops | Internet; **the hub on TCP 443**, and **UDP+TCP 8189** for screen sharing |
 | **Office** | Staff computers | Optional: the hub on TCP 8080, for admin |
 
 Why a separate network:
@@ -19,6 +19,9 @@ Why a separate network:
 * The tablet and boxes find the hub by themselves (mDNS works within one network).
 * Guests can only reach the guest page. The hub serves nothing else on 443: the control
   API, the TV connections and the media library all answer 404 there (tested).
+* Port 8189 carries a guest's shared screen to the relay. Nothing can be sent there without
+  first going through the guest page (which checks the screen code): the relay accepts a
+  new stream only when the hub asks for it.
 
 Every box and the hub should be on **wired gigabit**. Nine boxes playing 4K from the hub
 use about 225 Mbps in total; a gigabit switch has plenty of room. Give the hub a DHCP
@@ -31,6 +34,7 @@ In this order, on the router or firewall that joins the networks:
 | # | From | To | Port | Action |
 |---|---|---|---|---|
 | 1 | Guest | Hub (`10.20.0.10`) | TCP 443 | Allow |
+| 1b | Guest | Hub | UDP 8189, TCP 8189 | Allow (screen sharing: the video itself) |
 | 2 | Guest | Screens network | any | Block |
 | 3 | Office | Hub | TCP 8080 | Allow (optional) |
 | 4 | Office | Screens network | any | Block |

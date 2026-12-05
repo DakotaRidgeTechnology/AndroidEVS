@@ -46,6 +46,7 @@ fun Application.hubModule(
     guestPort: Int? = null,
     publicHost: String? = null,
     guests: GuestAccess = GuestAccess(),
+    relay: Relay? = null,
 ) {
     fleet.standby = standby.current
     guestPort?.let { guestPortGuard(it) }
@@ -58,6 +59,13 @@ fun Application.hubModule(
             guests.tick()
             GuestUploads.cleanUp(File(mediaDir, "guest"))
             delay(60_000)
+        }
+    }
+    // A guest who stops sharing their screen (or closes the tab) frees the screens.
+    if (relay != null) launch {
+        while (true) {
+            delay(2_000)
+            runCatching { relay.ended().forEach { fleet.stopShowing(it.source) } }
         }
     }
     install(WebSockets) {
@@ -144,7 +152,7 @@ fun Application.hubModule(
                 return@post call.respondText("zone: ${fleet.zones.joinToString { it.id }}", status = HttpStatusCode.NotFound)
             call.respondText("guests ${if (on) "on" else "off"}")
         }
-        guestRoutes(fleet, guests, mediaDir)
+        guestRoutes(fleet, guests, mediaDir, relay)
         webSocket("/ws") { handleSession(fleet) }
     }
 }

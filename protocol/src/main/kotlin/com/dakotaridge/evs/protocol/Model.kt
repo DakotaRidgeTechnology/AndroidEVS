@@ -77,6 +77,13 @@ sealed interface MediaSource {
     @Serializable @SerialName("hub_image")
     data class HubImage(val path: String, override val title: String = path) : MediaSource
 
+    /**
+     * A live stream on the hub's relay (a guest's shared screen, AirPlay), played with the
+     * relay's WebRTC page at http://<hub>:[port]/[path]/. Live, so every TV is ~0.5 s behind.
+     */
+    @Serializable @SerialName("live_stream")
+    data class LiveStream(val path: String, val port: Int = 8889, override val title: String = "Shared screen") : MediaSource
+
     /** A web page shown full screen. */
     @Serializable @SerialName("web_page")
     data class WebPage(val url: String, override val title: String = url) : MediaSource

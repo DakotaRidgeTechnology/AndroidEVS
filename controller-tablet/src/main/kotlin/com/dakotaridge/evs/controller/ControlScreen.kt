@@ -516,6 +516,7 @@ internal fun kindLabel(source: MediaSource): String = when (source) {
     is MediaSource.YouTube -> "YouTube"
     is MediaSource.WebPage -> "Web page"
     is MediaSource.HubImage -> "Photo"
+    is MediaSource.LiveStream -> "Live"
 }
 
 /** A title that fits a tile: file names without folders, pages without the scheme. */
@@ -525,6 +526,7 @@ internal fun shortTitle(source: MediaSource): String = when (source) {
     is MediaSource.YouTube -> if (source.title.startsWith("YouTube ")) source.videoId else source.title
     is MediaSource.WebPage -> source.title.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
     is MediaSource.HubImage -> source.title.substringAfterLast('/')
+    is MediaSource.LiveStream -> source.title
 }
 
 internal fun formatSize(bytes: Long): String = when {

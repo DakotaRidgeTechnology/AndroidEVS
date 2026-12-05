@@ -65,9 +65,14 @@ Cloudflare zone keeps everything automatic: see NETWORK.md, *GoDaddy without API
 
 On the page, a guest types the **4-digit code** shown in the corner of the screens' standby
 screen, picks a zone or one screen, and shares a **video or photo** from their phone or
-laptop (synced across the zone) or a **link** (YouTube, a video URL, a web page). It stays
-on until they press *Stop* (or someone sends something else). Screen sharing and AirPlay
-are next.
+laptop (synced across the zone) or a **link** (YouTube, a video URL, a web page). From a laptop they can also **share their screen** (Chrome, Edge, Firefox,
+Safari): it shows on the chosen screens about half a second behind, until they stop
+sharing or close the tab. Everything else stays on until they press *Stop* (or someone
+sends something else). AirPlay is next.
+
+Screen sharing uses a relay on the hub (mediamtx, installed by `install-hub.sh` as
+`evs-relay.service`) and needs one more firewall rule: guest Wi-Fi → hub, **UDP and TCP
+8189** (NETWORK.md).
 
 * The code is the same on every screen, changes at midnight, and changes at once after 30
   wrong tries from anywhere; one device gets 5 tries per 5 minutes. A guest who typed it

@@ -46,6 +46,23 @@ if ! [[ "$(lego_major)" =~ ^[45]$ ]]; then
 fi
 echo "   $(lego --version)"
 
+# mediamtx: the live relay for guests' screen sharing. Only from GitHub; without it the
+# hub runs and guests can still share videos, photos and links.
+if ! [ -x /usr/local/bin/mediamtx ] || [ "${EVS_UPDATE_RELAY:-}" = 1 ]; then
+  say "mediamtx (live relay)"
+  arch="$(dpkg --print-architecture)"
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/bluenviron/mediamtx/releases/latest || true)"
+  tag="${url##*/}"
+  got=""
+  if [[ "$tag" == v* ]]; then
+    for a in "$arch" "${arch/arm64/arm64v8}"; do
+      if curl -fsSL "https://github.com/bluenviron/mediamtx/releases/download/$tag/mediamtx_${tag}_linux_${a}.tar.gz" \
+          | tar -xz -C /usr/local/bin mediamtx 2>/dev/null; then got=1; break; fi
+    done
+  fi
+  if [ -n "$got" ]; then echo "   mediamtx $tag"; else echo "   GitHub unreachable: screen sharing off until this is run again"; fi
+fi
+
 say "User and folders"
 id evs >/dev/null 2>&1 || useradd --system --home-dir /var/lib/evs --shell /usr/sbin/nologin evs
 install -d -o evs -g evs /var/lib/evs /var/lib/evs/data /var/lib/evs/media
@@ -53,6 +70,7 @@ install -d -m 700 /var/lib/evs/acme
 install -d -m 755 /etc/evs
 [ -f /etc/evs/hub.env ] || install -m 644 "$REPO/deploy/hub.env.example" /etc/evs/hub.env
 [ -f /etc/evs/dns.env ] || install -m 600 "$REPO/deploy/dns.env.example" /etc/evs/dns.env
+install -m 644 "$REPO/deploy/mediamtx.yml" /etc/evs/mediamtx.yml   # ours, not a setting: replaced on update
 echo "   settings: /etc/evs/hub.env, /etc/evs/dns.env"
 
 say "Build"
@@ -67,8 +85,12 @@ rm -rf /opt/evs-hub.old; [ -d /opt/evs-hub ] && mv /opt/evs-hub /opt/evs-hub.old
 mv /opt/evs-hub.new /opt/evs-hub
 
 say "Services"
-install -m 644 "$REPO"/deploy/evs-{hub.service,cert.service,cert.timer,backup.service,backup.timer} /etc/systemd/system/
+install -m 644 "$REPO"/deploy/evs-{hub.service,relay.service,cert.service,cert.timer,backup.service,backup.timer} /etc/systemd/system/
 systemctl daemon-reload
+if [ -x /usr/local/bin/mediamtx ]; then
+  systemctl enable --quiet evs-relay.service
+  systemctl restart evs-relay.service
+fi
 systemctl enable --quiet evs-hub.service evs-cert.timer evs-backup.timer
 systemctl restart evs-hub.service
 systemctl start evs-cert.timer evs-backup.timer
@@ -82,6 +104,13 @@ if systemctl is-active --quiet evs-hub.service && curl -fsS "http://127.0.0.1:$(
   echo "   evs-hub running"
 else
   echo "   evs-hub did not start; see: journalctl -u evs-hub -n 50"; exit 1
+fi
+if [ -x /usr/local/bin/mediamtx ]; then
+  if systemctl is-active --quiet evs-relay.service && curl -fsS http://127.0.0.1:9997/v3/paths/list >/dev/null; then
+    echo "   evs-relay running (screen sharing)"
+  else
+    echo "   evs-relay did not start (screen sharing off); see: journalctl -u evs-relay -n 50"
+  fi
 fi
 
 say "Next"

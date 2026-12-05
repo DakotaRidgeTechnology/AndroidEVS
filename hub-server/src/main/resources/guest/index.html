@@ -65,7 +65,8 @@
     <div class="row"><button id="linkBtn">Show link</button></div>
   </div>
   <div class="card">
-    <button class="secondary" disabled style="width:100%">Share my screen (coming soon)</button>
+    <button id="screenBtn" class="secondary" style="width:100%">Share my screen</button>
+    <p id="screenNote"><small></small></p>
   </div>
   <div class="row"><button id="stopBtn" class="stop">Stop sharing on these screens</button></div>
   <div id="msg" class="msg"></div>
@@ -91,10 +92,11 @@
   }
 
   function load() {
-    api("GET", "screens").then(function (zones) {
-      if (zones.status === 401) { show("join"); el("code").focus(); return; }
+    api("GET", "screens").then(function (r) {
+      if (r.status === 401) { show("join"); el("code").focus(); return; }
       show("share");
-      draw(Array.isArray(zones) ? zones : []);
+      draw(r.zones || []);
+      screenButton(r.screenShare);
     }).catch(function () { show("join"); });
   }
 
@@ -148,7 +150,85 @@
     api("POST", "link", JSON.stringify(body), { "Content-Type": "application/json" }).then(function (r) { result(r, "On the screens now"); });
   };
 
+  // ---- screen sharing: WebRTC to the hub's relay (WHIP), through this page's address ----
+  var live = null; // {pc, stream, location}
+  var canCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+
+  function screenButton(available) {
+    var b = el("screenBtn"), note = el("screenNote").firstChild;
+    if (live) { b.textContent = "Stop sharing my screen"; b.disabled = false; note.textContent = "Your screen is on the displays."; return; }
+    b.textContent = "Share my screen";
+    b.disabled = !available || !canCapture;
+    note.textContent = !available ? "Screen sharing isn't available right now."
+      : !canCapture ? "Screen sharing works from a laptop (Chrome, Edge, Firefox or Safari). On a phone, share a video or a link." : "";
+  }
+
+  function endScreen(quiet) {
+    if (!live) return;
+    var l = live; live = null;
+    l.stream.getTracks().forEach(function (t) { t.stop(); });
+    l.pc.close();
+    if (l.location) fetch(l.location, { method: "DELETE", credentials: "same-origin" });
+    if (!quiet) say("msg", "Stopped sharing your screen", "ok");
+    screenButton(true);
+  }
+
+  function gathered(pc) {
+    return new Promise(function (done) {
+      if (pc.iceGatheringState === "complete") return done();
+      pc.addEventListener("icegatheringstatechange", function () { if (pc.iceGatheringState === "complete") done(); });
+      setTimeout(done, 2000); // LAN candidates come at once; don't wait for slow ones
+    });
+  }
+
+  el("screenBtn").onclick = function () {
+    if (live) { endScreen(); return; }
+    var stream, pc;
+    navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, width: { max: 1920 }, height: { max: 1080 } }, audio: true })
+      .then(function (s) {
+        stream = s;
+        pc = new RTCPeerConnection();
+        stream.getTracks().forEach(function (t) {
+          var tr = pc.addTransceiver(t, { direction: "sendonly", streams: [stream] });
+          // H.264 first: the boxes decode it in hardware.
+          if (t.kind === "video" && tr.setCodecPreferences && RTCRtpSender.getCapabilities) {
+            var c = RTCRtpSender.getCapabilities("video").codecs;
+            tr.setCodecPreferences(c.filter(function (x) { return /h264/i.test(x.mimeType); })
+              .concat(c.filter(function (x) { return !/h264/i.test(x.mimeType); })));
+          }
+        });
+        stream.getVideoTracks()[0].onended = function () { endScreen(); }; // browser's own "Stop sharing"
+        return pc.createOffer();
+      })
+      .then(function (offer) { return pc.setLocalDescription(offer); })
+      .then(function () { return gathered(pc); })
+      .then(function () {
+        say("msg", "Connecting…");
+        return fetch("/guest/api/screen?" + query(), { method: "POST", body: pc.localDescription.sdp,
+          headers: { "Content-Type": "application/sdp" }, credentials: "same-origin" });
+      })
+      .then(function (r) {
+        if (r.status !== 201) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.message || "Screen sharing didn't start"); });
+        live = { pc: pc, stream: stream, location: r.headers.get("Location") };
+        return r.text().then(function (sdp) { return pc.setRemoteDescription({ type: "answer", sdp: sdp }); });
+      })
+      .then(function () {
+        say("msg", "Your screen is on the displays", "ok"); screenButton(true);
+        pc.onconnectionstatechange = function () {
+          if (pc.connectionState === "failed") { endScreen(true); say("msg", "The connection to the screens dropped. Try again.", "err"); }
+        };
+      })
+      .catch(function (e) {
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+        if (pc) pc.close();
+        live = null;
+        if (e && e.name === "NotAllowedError") say("msg", ""); else say("msg", (e && e.message) || "Screen sharing didn't start", "err");
+      });
+  };
+  window.addEventListener("pagehide", function () { endScreen(true); });
+
   el("stopBtn").onclick = function () {
+    endScreen(true);
     var body = target.tv ? { tv: target.tv } : { zone: target.zone };
     api("POST", "stop", JSON.stringify(body), { "Content-Type": "application/json" }).then(function (r) { result(r, "Stopped"); });
   };

@@ -1,0 +1,18 @@
+[Unit]
+Description=EVS live relay (guest screen sharing)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=evs
+Group=evs
+ExecStart=/usr/local/bin/mediamtx /etc/evs/mediamtx.yml
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

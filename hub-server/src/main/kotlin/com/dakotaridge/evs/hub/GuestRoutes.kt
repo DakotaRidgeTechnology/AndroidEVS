@@ -17,6 +17,8 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
+import io.ktor.server.routing.delete
+import io.ktor.server.response.header
 import io.ktor.utils.io.jvm.javaio.copyTo
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -32,6 +34,7 @@ const val GUEST_COOKIE = "evs_guest"
 @Serializable private data class ShareRequest(val zone: String? = null, val tv: String? = null, val link: String? = null)
 @Serializable data class GuestTv(val id: String, val name: String, val online: Boolean, val showing: String?)
 @Serializable data class GuestZone(val id: String, val name: String, val tvs: List<GuestTv>)
+@Serializable data class GuestScreens(val zones: List<GuestZone>, val screenShare: Boolean)
 @Serializable private data class Reply(val ok: Boolean, val message: String? = null)
 
 /** What guests may upload, by Content-Type: file extension and largest size. */
@@ -55,7 +58,7 @@ internal object GuestUploads {
  * The guest page's API, under /guest/api: the only API reachable from the guest network.
  * Everything except /join needs the cookie that /join gives for the right code.
  */
-fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File) {
+fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: Relay? = null) {
     val uploads = File(mediaDir, "guest")
     val random = SecureRandom()
 
@@ -78,7 +81,43 @@ fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File) {
         val zones = fleet.guestZones().map { (z, tvs) ->
             GuestZone(z.id, z.name, tvs.map { GuestTv(it.tvId, it.name, it.online, it.playback.source?.title) })
         }
-        call.respondText(json.encodeToString(kotlinx.serialization.builtins.ListSerializer(GuestZone.serializer()), zones), ContentType.Application.Json)
+        val screens = GuestScreens(zones, screenShare = relay?.available() == true)
+        call.respondText(json.encodeToString(GuestScreens.serializer(), screens), ContentType.Application.Json)
+    }
+
+    // Screen sharing (WHIP): the browser POSTs its WebRTC offer here, ?zone= or ?tv=; the
+    // hub passes it to the relay and puts the stream on the chosen screens.
+    post("/guest/api/screen") {
+        if (!call.isGuest(access)) return@post call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
+        val r = relay?.takeIf { it.available() } ?: return@post call.reply(HttpStatusCode.ServiceUnavailable, "Screen sharing isn't set up on this hub")
+        val q = call.request.queryParameters
+        val target = fleet.guestTarget(q["zone"], q["tv"]) ?: return@post call.reply(HttpStatusCode.Forbidden, "Guests can't share to that screen")
+        val offer = call.receiveText()
+        if (!offer.startsWith("v=0")) return@post call.reply(HttpStatusCode.BadRequest, "Not a WebRTC offer")
+        val path = "guest-" + ByteArray(6).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        val answer = r.publish(path, offer)
+        if (answer.status != 201) {
+            log.warn("Relay refused a screen share: {} {}", answer.status, answer.body.take(200))
+            return@post call.reply(HttpStatusCode.BadGateway, "The hub couldn't start screen sharing")
+        }
+        val source = r.share(path)!!.source
+        val error = fleet.handleControl(Message.SendContent(target, source, synced = false))
+        if (error != null) {
+            r.end(path)
+            return@post call.reply(HttpStatusCode.Conflict, if ("online" in error) "That screen is off or offline right now" else error)
+        }
+        log.info("Guest {} is sharing their screen to {} ({})", call.request.origin.remoteHost, target, path)
+        call.response.header(HttpHeaders.Location, "/guest/api/screen/$path")
+        call.respondText(answer.body, ContentType("application", "sdp"), HttpStatusCode.Created)
+    }
+
+    delete("/guest/api/screen/{path}") {
+        if (!call.isGuest(access)) return@delete call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
+        val path = call.parameters["path"]!!
+        val share = relay?.share(path) ?: return@delete call.reply(HttpStatusCode.OK, null)
+        relay.end(path)
+        fleet.stopShowing(share.source)
+        call.reply(HttpStatusCode.OK, null)
     }
 
     post("/guest/api/link") {
