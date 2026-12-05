@@ -63,6 +63,54 @@ Cloudflare zone keeps everything automatic: see NETWORK.md, *GoDaddy without API
 
 The page itself is a placeholder until the share portal is built (see PLAN, phase 6).
 
+### Backups, and replacing the hub
+
+Every night at about 02:45 the hub backs up its settings and data to one small file in
+`EVS_BACKUP_DIR` (default `/var/backups/evs`, newest 14 kept). That covers settings, DNS
+access, the certificate, TV names, zones, schedules and the standby screen. Point
+`EVS_BACKUP_DIR` (in `/etc/evs/hub.env`) at a NAS share or another disk so a backup
+outlives the hub. The file holds the DNS API key and the certificate key, so keep it private.
+
+```bash
+sudo /opt/evs-hub/hub-backup.sh            # a backup now (settings and data)
+sudo /opt/evs-hub/hub-backup.sh --media    # everything, including the video library
+```
+
+**Building a replacement hub** (new hardware, a rebuilt disk, or moving off a test VM):
+
+1. On the old hub, if it still runs: `sudo /opt/evs-hub/hub-backup.sh --media`.
+   Otherwise use the latest nightly file, and copy the videos back afterwards.
+2. **Shut the old hub down.** Two hubs on one network confuse the TVs.
+3. Install Ubuntu on the new machine and clone the repo (hub setup steps above).
+4. Copy the backup over and install from it:
+   ```bash
+   scp evs-backup-*.tar.gz you@new-hub:
+   sudo tools/install-hub.sh --restore ~/evs-backup-....tar.gz
+   ```
+
+The TVs and the tablet find the new hub by themselves within a minute, with their names,
+zones and schedules as before. The guest page's DNS record moves to the new address
+automatically (Cloudflare, GoDaddy), and the certificate comes along, so nothing is
+re-issued. Whatever was on the new machine is moved to `/var/lib/evs/before-restore-…`,
+not deleted. A box provisioned with a fixed `--hub` address keeps using that address:
+give the new hub the same address, or re-run `provision-tv.sh` without `--hub`.
+
+### Trying it on Proxmox first
+
+A Proxmox VM runs the hub exactly like the mini PC does, and moves to the mini PC later
+with the backup and restore steps above.
+
+* **VM:** Ubuntu Server 26.04 ISO, 2 cores (CPU type `host`), 4 GB RAM, a 32 GB disk plus
+  room for videos, *Start at boot* on, QEMU guest agent on.
+* **Network:** a VirtIO NIC on a **bridge** (e.g. `vmbr0`) on the same network or VLAN as
+  the TVs, with the VLAN tag set on the NIC if you use one. Not NAT: the TVs find the hub
+  by multicast (mDNS), which needs the same network segment.
+* **Install:** the same steps as on the mini PC: `install-hub.sh`, `dns.env`, `hub-cert.sh`.
+  Use the Cloudflare test domain for the guest page while testing.
+* **Moving to the mini PC:** `hub-backup.sh --media` on the VM, shut the VM down, then
+  `install-hub.sh --restore` on the mini PC. Proxmox's own VM backups also work for
+  the VM itself, but the hub backup file is what moves to other hardware.
+
 For development, without installing: `./gradlew :hub-server:run`, or
 `./gradlew :hub-server:installDist && hub-server/build/install/hub-server/bin/hub-server`.
 

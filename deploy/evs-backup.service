@@ -1,0 +1,6 @@
+[Unit]
+Description=Back up EVS hub settings and data
+
+[Service]
+Type=oneshot
+ExecStart=/opt/evs-hub/hub-backup.sh

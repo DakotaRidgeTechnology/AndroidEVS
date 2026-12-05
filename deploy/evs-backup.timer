@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly EVS hub backup
+
+[Timer]
+OnCalendar=*-*-* 02:43
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

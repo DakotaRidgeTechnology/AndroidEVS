@@ -63,6 +63,21 @@ Not tested here:
 * `tools/install-hub.sh` on a real Ubuntu machine. This sandbox has no systemd. The unit
   files pass `systemd-analyze verify`.
 
+## Backup and restore
+
+* A hub was given real data: a TV connected, and the tablet added a zone and renamed and
+  moved the TV. It was then backed up: nightly-style backups with rotation, and a full
+  backup with media.
+* The full backup was restored onto a second machine that already had other data. Every
+  file came back byte-identical: assignments, zones, DNS access, TLS key, ACME account and
+  video. Permissions were reset (dns.env 600, key 640, acme 700). The second machine's
+  old data was moved aside, not deleted.
+* The hub then started on the restored data, showed the TV with its new name and zone, and
+  served the guest page over HTTPS with the restored certificate.
+* A file that isn't a backup is refused before anything changes.
+* Not tested here: the systemd timer and `install-hub.sh --restore` on real Ubuntu (no
+  systemd in this sandbox); the scripts ran against scratch directories instead.
+
 ## Not verifiable without hardware
 
 * **HDMI-CEC itself**: the emulator has no HDMI, so no CEC service. The code path up to

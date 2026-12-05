@@ -2,7 +2,8 @@
 # Installs or updates the EVS hub on Ubuntu Server (22.04 or later), from this checkout.
 # Runs as a systemd service that starts on boot and restarts if it stops.
 #
-#   sudo tools/install-hub.sh
+#   sudo tools/install-hub.sh                     new hub, or update this one
+#   sudo tools/install-hub.sh --restore <file>    replacement hub from a hub-backup.sh file
 #
 # Safe to run again to update: settings in /etc/evs and data in /var/lib/evs are kept.
 #   /opt/evs-hub          the hub
@@ -13,6 +14,12 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || exec sudo -- "$0" "$@"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 say() { printf '\n== %s\n' "$*"; }
+restore=""
+case "${1:-}" in
+  "") ;;
+  --restore) restore="$(realpath "${2:?--restore needs a backup file}")"; [ -f "$restore" ] || { echo "No such file: $2" >&2; exit 2; } ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
+esac
 
 say "Packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -49,16 +56,23 @@ builder="${SUDO_USER:-root}"
 sudo -u "$builder" -H bash -c "cd '$REPO' && ./gradlew -q :hub-server:installDist"
 rm -rf /opt/evs-hub.new
 cp -r "$REPO/hub-server/build/install/hub-server" /opt/evs-hub.new
-install -m 755 "$REPO/tools/hub-cert.sh" "$REPO/tools/dns-record.py" /opt/evs-hub.new/
+install -m 755 "$REPO/tools/hub-cert.sh" "$REPO/tools/dns-record.py" \
+  "$REPO/tools/hub-backup.sh" "$REPO/tools/hub-restore.sh" /opt/evs-hub.new/
+git -C "$REPO" describe --always --dirty --tags > /opt/evs-hub.new/VERSION 2>/dev/null || echo unknown > /opt/evs-hub.new/VERSION
 rm -rf /opt/evs-hub.old; [ -d /opt/evs-hub ] && mv /opt/evs-hub /opt/evs-hub.old
 mv /opt/evs-hub.new /opt/evs-hub
 
 say "Services"
-install -m 644 "$REPO/deploy/evs-hub.service" "$REPO/deploy/evs-cert.service" "$REPO/deploy/evs-cert.timer" /etc/systemd/system/
+install -m 644 "$REPO"/deploy/evs-{hub.service,cert.service,cert.timer,backup.service,backup.timer} /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --quiet evs-hub.service evs-cert.timer
+systemctl enable --quiet evs-hub.service evs-cert.timer evs-backup.timer
 systemctl restart evs-hub.service
-systemctl start evs-cert.timer
+systemctl start evs-cert.timer evs-backup.timer
+
+if [ -n "$restore" ]; then
+  say "Restore"
+  /opt/evs-hub/hub-restore.sh "$restore"
+fi
 sleep 3
 if systemctl is-active --quiet evs-hub.service && curl -fsS "http://127.0.0.1:$(. /etc/evs/hub.env; echo "${EVS_PORT:-8080}")/health" >/dev/null; then
   echo "   evs-hub running"
