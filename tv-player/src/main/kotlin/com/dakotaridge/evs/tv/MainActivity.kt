@@ -181,7 +181,7 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
             if (!connected) add("Looking for the hub at ${app.hubLocator.url()}")
             when {
                 Kiosk.isDeviceOwner(app) -> {}
-                Kiosk.isAdmin(app) -> add("Limited kiosk (an account is signed in on this box)")
+                Kiosk.isAdmin(app) -> add("Limited kiosk (full kiosk needs no account and a single user on this box)")
                 else -> add("Kiosk mode off (run tools/provision-tv.sh)")
             }
         }

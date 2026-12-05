@@ -25,10 +25,14 @@ fun main() {
     // Set EVS_MDNS=off where multicast is unavailable (e.g. CI).
     if (System.getenv("EVS_MDNS") != "off") {
         runCatching {
-            val jmdns = JmDNS.create(InetAddress.getLocalHost())
+            // Not InetAddress.getLocalHost(): on Ubuntu that is 127.0.1.1 (from /etc/hosts),
+            // and an advertisement on loopback reaches no TV.
+            val address = lanAddress(System.getenv("EVS_LAN_IP"))
+                ?: error("no LAN address found; set EVS_LAN_IP in /etc/evs/hub.env")
+            val jmdns = JmDNS.create(address, "evs-hub")
             jmdns.registerService(ServiceInfo.create(SERVICE_TYPE, "EVS Hub", port, "path=/ws"))
             Runtime.getRuntime().addShutdownHook(Thread { jmdns.close() })
-            log.info("Advertising {} on port {}", SERVICE_TYPE, port)
+            log.info("Advertising {} at {} port {}", SERVICE_TYPE, address.hostAddress, port)
         }.onFailure { log.warn("mDNS advertising failed; apps will need the hub address set by hand", it) }
     }
 
@@ -60,4 +64,22 @@ fun main() {
     }) {
         hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost)
     }.start(wait = true)
+}
+
+/**
+ * The address the TVs reach this hub on: [override] if given, else the address of the
+ * route to the internet (no packet is sent), else the first site-local IPv4 address.
+ */
+internal fun lanAddress(override: String?): InetAddress? {
+    override?.trim()?.ifEmpty { null }?.let { return InetAddress.getByName(it) }
+    runCatching {
+        java.net.DatagramSocket().use { s ->
+            s.connect(InetAddress.getByName("1.1.1.1"), 53)
+            s.localAddress.takeIf { !it.isAnyLocalAddress && !it.isLoopbackAddress }?.let { return it }
+        }
+    }
+    return java.net.NetworkInterface.getNetworkInterfaces().asSequence()
+        .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+        .flatMap { it.inetAddresses.asSequence() }
+        .firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }
 }
