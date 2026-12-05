@@ -27,19 +27,18 @@ apt-get update -qq
 apt-get install -y -qq openjdk-21-jdk-headless openssl curl ca-certificates python3 >/dev/null
 echo "   Java $(java -version 2>&1 | head -1)"
 
-# hub-cert.sh uses lego 4's command line; lego 5 changed it. Install the newest 4.x.
+# hub-cert.sh works with lego 5 and lego 4.
 lego_major() { lego --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 | cut -d. -f1; }
-if [ "$(lego_major)" != 4 ]; then
-  say "lego 4 (Let's Encrypt client)"
+if ! [[ "$(lego_major)" =~ ^[45]$ ]]; then
+  say "lego (Let's Encrypt client)"
   arch="$(dpkg --print-architecture)"   # amd64 or arm64
-  tag="$(curl -fsSL 'https://api.github.com/repos/go-acme/lego/releases?per_page=100' 2>/dev/null \
-    | grep -oE '"tag_name": *"v4\.[0-9]+\.[0-9]+"' | grep -oE 'v4\.[0-9]+\.[0-9]+' | sort -V | tail -1 || true)"
-  tag="${tag:-v4.21.0}"
-  if curl -fsSL "https://github.com/go-acme/lego/releases/download/$tag/lego_${tag}_linux_${arch}.tar.gz" \
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/go-acme/lego/releases/latest || true)"
+  tag="${url##*/}"
+  if [[ "$tag" == v* ]] && curl -fsSL "https://github.com/go-acme/lego/releases/download/$tag/lego_${tag}_linux_${arch}.tar.gz" \
       | tar -xz -C /usr/local/bin lego; then
     echo "   lego $tag from GitHub"
   else
-    echo "   GitHub unreachable; using Ubuntu's (older) lego 4 package"
+    echo "   GitHub unreachable; using Ubuntu's (older) lego package"
     rm -f /usr/local/bin/lego
     apt-get install -y -qq lego >/dev/null
   fi

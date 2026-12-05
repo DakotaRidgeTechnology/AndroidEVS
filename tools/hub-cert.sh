@@ -2,7 +2,7 @@
 # Gets and renews the guest page's HTTPS certificate from Let's Encrypt with a DNS-01
 # challenge: ownership is proven by a TXT record added through the DNS provider's API,
 # so no port is ever opened to the internet. evs-cert.timer runs this daily; it does
-# nothing until the certificate is within 30 days of expiring.
+# nothing until the certificate is due for renewal. Works with lego 5 (and lego 4).
 #
 #   sudo /opt/evs-hub/hub-cert.sh             get or renew; restart the hub if it changed
 #   sudo /opt/evs-hub/hub-cert.sh --staging   try against Let's Encrypt's test service first
@@ -54,10 +54,11 @@ CERT="${EVS_TLS_CERT:-$CONF_DIR/tls/cert.pem}"
 KEY="${EVS_TLS_KEY:-$CONF_DIR/tls/key.pem}"
 command -v "$LEGO" >/dev/null || { echo "lego is not installed: run tools/install-hub.sh again" >&2; exit 1; }
 lego_version="$("$LEGO" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-if [ -n "$lego_version" ] && [ "${lego_version%%.*}" != 4 ]; then
-  echo "lego $lego_version is installed; this script needs lego 4. Run: sudo tools/install-hub.sh" >&2
-  exit 1
-fi
+major="${lego_version%%.*}"
+case "$major" in
+  4|5) ;;
+  *) echo "lego ${lego_version:-?} is not supported (4.x or 5.x needed)" >&2; exit 1 ;;
+esac
 
 server="${EVS_ACME_SERVER:-}"
 if [ -n "$staging" ]; then
@@ -65,7 +66,8 @@ if [ -n "$staging" ]; then
   STATE_DIR="$STATE_DIR/staging"
 fi
 
-args=(--path "$STATE_DIR" --accept-tos --dns "$PROVIDER" --domains "$HOST" --key-type ec256)
+# Shared by lego 4 (global flags) and lego 5 (flags of "run").
+args=(--path "$STATE_DIR" --accept-tos --dns "$PROVIDER" --domains "$HOST")
 [ -n "${EVS_ACME_EMAIL:-}" ] && args+=(--email "$EVS_ACME_EMAIL")
 [ -n "$server" ] && args+=(--server "$server")
 # Check the TXT record through public resolvers, not a local DNS that may answer the
@@ -81,14 +83,29 @@ fi
 
 umask 077
 mkdir -p "$STATE_DIR"
-crt="$STATE_DIR/certificates/$HOST.crt"
-if [ -f "$crt" ] && [ -z "$force" ]; then
-  cmd=(renew --days 30)
+# lego names the files after the certificate; find them wherever this version keeps them.
+find_file() { find "$STATE_DIR" -type f -name "$HOST.$1" -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-; }
+
+if [ "$major" = 5 ]; then
+  # lego 5: "run" gets a certificate or renews it when due (it picks the date itself);
+  # data from lego 4 is converted first.
+  if [ -n "$(ls -A "$STATE_DIR" 2>/dev/null)" ]; then
+    "$LEGO" migrate --path "$STATE_DIR" >"$tmp/migrate.log" 2>&1 || { echo "lego migrate failed:" >&2; cat "$tmp/migrate.log" >&2; }
+  fi
+  cmd=(run "${args[@]}" --key-type EC256 --cert.name "$HOST")
+  [ -n "$force" ] && cmd+=(--renew-force)
+  # Run by hand: no random pause before a renewal (the daily timer keeps it).
+  [ -t 1 ] && cmd+=(--no-random-sleep)
+  [ -n "$(find_file crt)" ] || echo "Requesting a certificate for $HOST via $PROVIDER DNS (takes 1-3 minutes)..."
 else
-  echo "Requesting a certificate for $HOST via $PROVIDER DNS (takes 1-3 minutes)..."
-  cmd=(run)
+  if [ -n "$(find_file crt)" ] && [ -z "$force" ]; then
+    cmd=("${args[@]}" --key-type ec256 renew --days 30)
+  else
+    echo "Requesting a certificate for $HOST via $PROVIDER DNS (takes 1-3 minutes)..."
+    cmd=("${args[@]}" --key-type ec256 run)
+  fi
 fi
-if ! "$LEGO" "${args[@]}" "${cmd[@]}" 2>&1 | tee "$tmp/lego.log"; then
+if ! "$LEGO" "${cmd[@]}" 2>&1 | tee "$tmp/lego.log"; then
   if [ "$PROVIDER" = godaddy ] && grep -qiE "ACCESS_DENIED|not allowed access" "$tmp/lego.log"; then
     echo >&2
     echo "GoDaddy refused API access. GoDaddy only allows its DNS API on some accounts." >&2
@@ -98,7 +115,8 @@ if ! "$LEGO" "${args[@]}" "${cmd[@]}" 2>&1 | tee "$tmp/lego.log"; then
   fi
   exit 1
 fi
-[ -f "$crt" ] || { echo "lego finished but $crt is missing" >&2; exit 1; }
+crt="$(find_file crt)"; keyfile="$(find_file key)"
+[ -n "$crt" ] && [ -n "$keyfile" ] || { echo "lego finished but no $HOST.crt/.key under $STATE_DIR" >&2; exit 1; }
 
 if [ -n "$staging" ]; then
   echo "Staging certificate OK (not trusted by browsers, not installed). Now run without --staging."
@@ -107,7 +125,7 @@ fi
 
 # Install where the hub reads it: the chain as is, the key as PKCS#8.
 cp "$crt" "$tmp/cert.pem"
-openssl pkey -in "$STATE_DIR/certificates/$HOST.key" -out "$tmp/key.pem"
+openssl pkey -in "$keyfile" -out "$tmp/key.pem"
 expires="$(openssl x509 -noout -enddate -in "$tmp/cert.pem" | cut -d= -f2)"
 if cmp -s "$tmp/cert.pem" "$CERT" && cmp -s "$tmp/key.pem" "$KEY"; then
   echo "Certificate for $HOST unchanged (expires $expires)."

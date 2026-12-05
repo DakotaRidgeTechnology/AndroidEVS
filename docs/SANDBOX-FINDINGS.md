@@ -50,6 +50,10 @@ Tested here:
   converted to PKCS#8, installed with 640 permissions, and settings were read without
   executing them.
 * The hub builds on a machine with no Android SDK (as on the mini PC).
+* lego 5 (5.9.0 on the hub) changed its command line; `hub-cert.sh` now supports lego 5
+  and lego 4. It was tested with a strict stand-in for each that accepts only the flags in
+  the real `run --help`. Covered: staging, first issue, "not due" (nothing reinstalled),
+  forced renewal, and refusal of an unknown major version.
 * `dns-record.py` (the automatic A record) was tested against a local mock of the
   Cloudflare and GoDaddy APIs, using their documented request and response formats.
   Covered: create, already right (no write), address changed (update), dry run (no
