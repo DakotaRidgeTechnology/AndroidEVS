@@ -100,6 +100,13 @@ sealed interface Message {
     @Serializable @SerialName("guest_info")
     data class GuestInfo(val host: String?, val code: String?, val airplay: String? = null) : Message
 
+    /**
+     * Colours, as "#rrggbb": [accent] for highlights, [background] behind the default standby
+     * screen and the guest page. Set on the admin page. Sent on connect and on change.
+     */
+    @Serializable @SerialName("theme")
+    data class Theme(val accent: String = "#2563eb", val background: String = "#0b1120") : Message
+
     /** Wake (TV on, input switched to the box) or sleep (TV standby). */
     @Serializable @SerialName("power")
     data class Power(val on: Boolean) : Message

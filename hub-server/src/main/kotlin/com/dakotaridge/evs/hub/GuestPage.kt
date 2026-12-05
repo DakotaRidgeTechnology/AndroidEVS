@@ -35,7 +35,9 @@ private val guestTemplate: String by lazy {
 }
 
 /** The guest page: enter the screen code, pick screens, share a file or a link. */
-internal fun guestPageHtml(publicHost: String?, logoPath: String?): String = guestTemplate
+internal fun guestPageHtml(publicHost: String?, logoPath: String?, theme: com.dakotaridge.evs.protocol.Message.Theme = com.dakotaridge.evs.protocol.Message.Theme()): String = guestTemplate
+    // The page is written in the default colours; the admin page's choice replaces them.
+    .replace("#2563eb", theme.accent).replace("#0b1120", theme.background)
     .replace("{{LOGO}}", logoPath?.let { "<img src=\"${it.escapeHtml()}\" alt=\"\">" } ?: "")
     .replace("{{HOST}}", publicHost?.escapeHtml() ?: "")
 

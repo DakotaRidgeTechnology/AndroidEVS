@@ -43,6 +43,27 @@ and data are kept.
 | `EVS_HTTPS_PORT` | `443` | Guest page port; serves only the guest page |
 | `EVS_TLS_CERT`, `EVS_TLS_KEY` | `/etc/evs/tls/…` | Kept up to date by `hub-cert.sh` |
 
+### Admin page
+
+`http://<hub address>:8080/admin`, from the screens or office network (never from guest
+Wi-Fi). The first visit sets the admin password and asks for a one-time setup code that
+`install-hub.sh` prints (`sudo cat /var/lib/evs/data/admin-setup-code`). On it:
+
+* **Screens**: rename, move between zones, identify, display on/off, forget, and
+  **re-provision** one or all (installs the hub's copy of the player and re-applies
+  kiosk, settings, HDMI-CEC and de-bloat; progress shows live). The hub uses the adb key
+  of the user who ran `install-hub.sh`, so boxes set up from the hub need no OK on screen.
+  A brand-new box is still set up once with `tools/provision-tv.sh`.
+* **Zones & guests**: add, rename, reorder, delete zones; which zones guests may share
+  to; today's code, or a new one.
+* **Logo & colours**: the standby logo or video; accent and background colours for the
+  guest page and the screens' notes.
+* **Apps & updates**: check GitHub for a new build, download it, install it on all
+  screens. The repository is private, so this needs a read-only GitHub token (the page
+  says how to make one); or upload an APK by hand. The tablet can download its app from
+  `http://<hub>:8080/apps/controller-tablet.apk`.
+* **Hub**: version, certificate, password.
+
 ### Guest page and its certificate
 
 Guests open `https://connect.example.com` (the name is a setting). The certificate comes

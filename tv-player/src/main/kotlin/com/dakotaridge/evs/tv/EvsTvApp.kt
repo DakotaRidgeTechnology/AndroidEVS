@@ -53,6 +53,8 @@ class EvsTvApp : Application() {
     val placement = MutableStateFlow<Message.Placement?>(null)
     /** Guest page address and code, when guests may share to this TV's zone. */
     val guestInfo = MutableStateFlow<Message.GuestInfo?>(null)
+    /** Colours chosen on the admin page. */
+    val theme = MutableStateFlow(Message.Theme())
     var kioskStatus: List<String> = emptyList()
         private set
     lateinit var standbyCache: StandbyCache
@@ -112,6 +114,9 @@ class EvsTvApp : Application() {
         }
         scope.launch {
             hub.incoming.filterIsInstance<Message.GuestInfo>().collect { guestInfo.value = it }
+        }
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.Theme>().collect { theme.value = it }
         }
         scope.launch {
             hub.incoming.filterIsInstance<Message.Power>().collect { power.set(it.on) }

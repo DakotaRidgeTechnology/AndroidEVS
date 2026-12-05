@@ -26,7 +26,7 @@ class FleetTest {
             when (message) {
                 is Message.Standby -> standby += message
                 is Message.Placement -> placement += message
-                is Message.GuestInfo -> {}
+                is Message.GuestInfo, is Message.Theme -> {}
                 else -> got += message
             }
         }

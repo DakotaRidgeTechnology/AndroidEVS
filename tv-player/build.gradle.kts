@@ -12,8 +12,10 @@ android {
         applicationId = "com.dakotaridge.evs.tv"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // Builds from GitHub Actions carry the run number and commit, so the hub's admin page
+        // can tell which build each box has.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionName = "0.1.0" + (System.getenv("GITHUB_SHA")?.take(7)?.let { "+$it" } ?: "")
     }
 
     // Release builds are signed with the EVS key when it is provided (GitHub Actions, or a

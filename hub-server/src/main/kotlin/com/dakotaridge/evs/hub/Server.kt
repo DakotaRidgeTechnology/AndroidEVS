@@ -23,6 +23,7 @@ import io.ktor.server.http.content.staticFiles
 import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
+import io.ktor.server.plugins.origin
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.WebSockets
@@ -48,7 +49,9 @@ fun Application.hubModule(
     guests: GuestAccess = GuestAccess(),
     relay: Relay? = null,
     airplay: AirPlay? = null,
+    admin: AdminContext? = null,
 ) {
+    admin?.let { fleet.theme = loadTheme(it.settingsFile) }
     fleet.standby = standby.current
     guestPort?.let { guestPortGuard(it) }
     // The screens show the guest page and code only when guests can reach the page.
@@ -108,7 +111,7 @@ fun Application.hubModule(
 
     routing {
         get("/health") { call.respondText("ok") }
-        get("/") { call.respondText(guestPageHtml(publicHost, standby.current?.path), ContentType.Text.Html) }
+        get("/") { call.respondText(guestPageHtml(publicHost, standby.current?.path, fleet.theme), ContentType.Text.Html) }
         get("/api/fleet") {
             call.respondText(
                 EvsJson.encodeToString(ListSerializer(TvStatus.serializer()), fleet.snapshot()),
@@ -172,6 +175,7 @@ fun Application.hubModule(
             call.respondText("guests ${if (on) "on" else "off"}")
         }
         guestRoutes(fleet, guests, mediaDir, relay)
+        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay) }
         webSocket("/ws") { handleSession(fleet) }
     }
 }
@@ -196,7 +200,7 @@ private suspend fun DefaultWebSocketServerSession.handleSession(fleet: Fleet) {
                 msg is Message.ClockPing -> peer.send(Message.ClockPong(msg.clientSentMs, fleet.now()))
                 msg is Message.TvConnect -> {
                     tvId = msg.hello.deviceId
-                    fleet.tvConnected(msg.hello, peer)
+                    fleet.tvConnected(msg.hello, peer, call.request.origin.remoteHost)
                 }
                 msg is Message.ControllerConnect -> {
                     isController = true

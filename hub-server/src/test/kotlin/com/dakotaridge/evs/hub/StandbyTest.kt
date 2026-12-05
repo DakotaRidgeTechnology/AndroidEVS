@@ -35,7 +35,7 @@ class StandbyTest {
         // A TV is told its name whenever it (or the fleet) changes; these tests don't look at that.
         while (true) {
             val m = decodeMessage((incoming.receive() as Frame.Text).readText())
-            if (m !is Message.Placement && m !is Message.GuestInfo) return m
+            if (m !is Message.Placement && m !is Message.GuestInfo && m !is Message.Theme) return m
         }
     }
 

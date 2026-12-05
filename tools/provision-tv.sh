@@ -86,7 +86,7 @@ SERIAL="$(sh getprop ro.serialno)"
 echo "Device: $MODEL (Android API $SDK), serial $SERIAL"
 [[ "$MODEL" == *onn* ]] || echo "   note: not an onn box; continuing anyway"
 
-REPORT_DIR="$HERE/../provision-reports"; mkdir -p "$REPORT_DIR"
+REPORT_DIR="${EVS_REPORT_DIR:-$HERE/../provision-reports}"; mkdir -p "$REPORT_DIR"
 REPORT="$REPORT_DIR/${SERIAL:-unknown}-$(date +%Y%m%d-%H%M%S).txt"
 sh pm list packages -f -u > "$REPORT.before" || true
 

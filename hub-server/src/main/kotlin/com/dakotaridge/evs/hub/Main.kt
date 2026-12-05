@@ -71,9 +71,33 @@ fun main() {
         // AirPlay receivers (UxPlay) per zone open to guests; EVS_AIRPLAY=off to leave them out.
         val airplay = if (System.getenv("EVS_AIRPLAY") == "off" || relay == null) null
             else AirPlay(binary = System.getenv("EVS_UXPLAY") ?: "uxplay", basePort = System.getenv("EVS_AIRPLAY_PORT")?.toIntOrNull() ?: 7000)
-        hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost, relay = relay, airplay = airplay)
+        // Admin page: password, app updates (into the data folder's apps/), provisioning with
+        // the copy of provision-tv.sh that install-hub.sh puts beside the hub.
+        val home = hubHome()
+        val stateDir = dataDir.absoluteFile.parentFile ?: dataDir
+        val admin = AdminContext(
+            auth = AdminAuth(dataDir),
+            apps = Apps(File(System.getenv("EVS_APPS_DIR") ?: File(stateDir, "apps").path), File(dataDir, "github-token"),
+                repo = System.getenv("EVS_GITHUB_REPO") ?: "DakotaRidgeTechnology/AndroidEVS"),
+            provisioner = Provisioner(
+                script = File(System.getenv("EVS_PROVISION_SCRIPT") ?: File(home, "tools/provision-tv.sh").path),
+                reportDir = File(stateDir, "provision-reports"),
+                adbHome = File(System.getenv("EVS_ADB_HOME") ?: stateDir.path),
+            ),
+            settingsFile = File(dataDir, "settings.json"),
+            hubVersion = File(home, "VERSION").takeIf { it.exists() }?.readText()?.trim() ?: "dev",
+            certInfo = keyStore?.let { Tls.describe(it) },
+        )
+        if (!admin.auth.hasPassword) log.info("Admin page: http://<this hub>:{}/admin, setup code {}", port, admin.auth.setupCode())
+        hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost,
+            relay = relay, airplay = airplay, admin = admin)
     }.start(wait = true)
 }
+
+/** Where the hub is installed (/opt/evs-hub): the folder above its lib/ folder. */
+private fun hubHome(): File = runCatching {
+    File(object {}.javaClass.protectionDomain.codeSource.location.toURI()).parentFile.parentFile
+}.getOrDefault(File("."))
 
 /**
  * The address the TVs reach this hub on: [override] if given, else the address of the

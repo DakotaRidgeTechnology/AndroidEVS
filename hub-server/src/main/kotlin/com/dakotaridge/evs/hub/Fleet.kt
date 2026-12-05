@@ -65,7 +65,21 @@ class Fleet(
         /** What this TV was last told about its name and zone. */
         var placementSent: Message.Placement? = null
         var guestInfoSent: Message.GuestInfo? = null
+        var themeSent: Message.Theme? = null
+        /** Network address it connected from, and its app version (admin page). */
+        var address: String? = null
+        var appVersion: String? = null
     }
+
+    /** Colours for the TVs' notes and default standby screen, and the guest page. */
+    var theme: Message.Theme = Message.Theme()
+        @Synchronized set(value) { field = value; updateTvs(); controllers.forEach { it.send(value) } }
+
+    /** A TV as the admin page sees it. */
+    data class AdminTv(val status: TvStatus, val address: String?, val appVersion: String?)
+
+    @Synchronized
+    fun adminTvs(): List<AdminTv> = snapshot().map { s -> tvs[s.tvId]!!.let { AdminTv(s, it.address, it.appVersion) } }
 
     /** Guest page address and current code, shown on screens in zones guests may share to. */
     private var guestHost: String? = null
@@ -124,7 +138,7 @@ class Fleet(
     }
 
     @Synchronized
-    fun tvConnected(hello: TvHello, peer: Peer) {
+    fun tvConnected(hello: TvHello, peer: Peer, address: String? = null) {
         var a = assignments[hello.deviceId]
         val suggested = hello.suggestedName?.trim()?.ifEmpty { null }
         if (a == null && suggested != null) {
@@ -144,7 +158,7 @@ class Fleet(
             model = hello.model,
             position = a?.position ?: Int.MAX_VALUE,
         )
-        tvs[hello.deviceId] = TvEntry(status, peer, now())
+        tvs[hello.deviceId] = TvEntry(status, peer, now()).also { it.address = address; it.appVersion = hello.appVersion }
         peer.send(Message.Standby(standby))
         broadcastFleet()
     }
@@ -359,6 +373,7 @@ class Fleet(
             val open = zone?.guestsAllowed == true && (guestHost != null || airplayOn)
             val g = Message.GuestInfo(guestHost, guestCode?.takeIf { open }, zone?.name?.takeIf { open && airplayOn })
             if (g != e.guestInfoSent) { peer.send(g); e.guestInfoSent = g }
+            if (theme != e.themeSent) { peer.send(theme); e.themeSent = theme }
         }
     }
 

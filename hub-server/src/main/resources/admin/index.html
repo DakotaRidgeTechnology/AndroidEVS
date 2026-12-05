@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EVS admin</title>
+<style>
+  :root{--bg:#0b1120;--card:#111a2e;--line:#1e293b;--text:#e2e8f0;--dim:#94a3b8;--accent:#2563eb;--ok:#22c55e;--bad:#ef4444}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,sans-serif}
+  header{display:flex;align-items:center;gap:1rem;padding:.8rem 1.2rem;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+  header h1{font-size:1.1rem;margin:0;margin-right:auto}
+  nav{display:flex;gap:.3rem;flex-wrap:wrap}
+  nav button{background:none;color:var(--dim);padding:.45rem .8rem}
+  nav button.on{background:var(--card);color:var(--text)}
+  main{max-width:68rem;margin:0 auto;padding:1.2rem}
+  h2{font-size:1rem;margin:1.6rem 0 .6rem;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
+  h2:first-child{margin-top:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem;margin-bottom:1rem}
+  button{font:inherit;border:0;border-radius:8px;padding:.5rem .9rem;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+  button.sec{background:#1e293b;color:var(--text)}
+  button.bad{background:#7f1d1d}
+  button.small{padding:.3rem .6rem;font-size:.85rem}
+  button:disabled{opacity:.45;cursor:default}
+  input,select{font:inherit;padding:.45rem .6rem;border-radius:8px;border:1px solid #334155;background:var(--bg);color:var(--text)}
+  input[type=color]{padding:0;width:3rem;height:2.2rem}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:.5rem .4rem;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--dim);font-weight:500;font-size:.85rem}
+  td input{width:100%;min-width:8rem}
+  .dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;background:#475569;margin-right:.35rem}
+  .dot.on{background:var(--ok)}
+  .row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}
+  .dim{color:var(--dim)}
+  .code{font-size:2rem;font-weight:700;letter-spacing:.2em}
+  .msg{min-height:1.3rem;margin-top:.5rem;color:var(--dim)}
+  .msg.err{color:#fca5a5}.msg.ok{color:#86efac}
+  pre{background:#020617;border-radius:8px;padding:.8rem;max-height:26rem;overflow:auto;font-size:.8rem;white-space:pre-wrap;margin:0}
+  .hidden{display:none!important}
+  #toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:#1e293b;padding:.6rem 1rem;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none}
+  #toast.show{opacity:1}
+  .preview{display:flex;align-items:center;justify-content:center;height:9rem;border-radius:10px;border:1px solid var(--line);overflow:hidden}
+  .preview img,.preview video{max-width:100%;max-height:100%}
+  .badge{display:inline-block;padding:.1rem .45rem;border-radius:999px;font-size:.75rem;background:#1e293b;color:var(--dim)}
+  .badge.ok{background:#14532d;color:#bbf7d0}.badge.warn{background:#713f12;color:#fde68a}
+  .center{max-width:24rem;margin:12vh auto}
+  .center input{width:100%;margin:.4rem 0}
+</style></head>
+<body>
+
+<section id="signin" class="center hidden">
+  <div class="card">
+    <h2 id="signinTitle">Sign in</h2>
+    <div id="setupHelp" class="dim hidden">
+      <p>Choose the admin password. To prove you're the installer, also type the setup code: on the hub,
+      <code>sudo cat /var/lib/evs/data/admin-setup-code</code> (install-hub.sh prints it too).</p>
+      <input id="setupCode" placeholder="Setup code" autocomplete="off">
+    </div>
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+    <input id="pw2" class="hidden" type="password" placeholder="Password again" autocomplete="new-password">
+    <button id="signinBtn" style="width:100%">Sign in</button>
+    <div id="signinMsg" class="msg"></div>
+  </div>
+</section>
+
+<div id="app" class="hidden">
+<header>
+  <h1>EVS admin</h1>
+  <nav>
+    <button data-tab="screens" class="on">Screens</button>
+    <button data-tab="zones">Zones &amp; guests</button>
+    <button data-tab="look">Logo &amp; colours</button>
+    <button data-tab="apps">Apps &amp; updates</button>
+    <button data-tab="hub">Hub</button>
+  </nav>
+</header>
+<main>
+
+<section data-page="screens">
+  <h2>Screens</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th></th><th>Name</th><th>Zone</th><th>Showing</th><th>Address</th><th>App</th><th></th></tr></thead>
+      <tbody id="tvRows"></tbody>
+    </table>
+    <div class="row" style="margin-top:.8rem">
+      <button class="sec" id="allOn">All displays on</button>
+      <button class="sec" id="allOff">All displays off</button>
+      <span style="flex:1"></span>
+      <button id="provAll">Update / re-provision all online screens</button>
+    </div>
+    <p class="dim">Re-provisioning installs the hub's copy of the player and re-applies kiosk mode, settings, HDMI-CEC and
+    de-bloat. A screen added for the first time is set up from a computer with <code>tools/provision-tv.sh</code>
+    (it needs developer access turned on, see README).</p>
+  </div>
+  <div id="provCard" class="card hidden">
+    <div class="row"><strong id="provTitle">Provisioning</strong><span id="provState" class="badge"></span></div>
+    <pre id="provLog" style="margin-top:.6rem"></pre>
+  </div>
+</section>
+
+<section data-page="zones" class="hidden">
+  <h2>Guest sharing</h2>
+  <div class="card grid">
+    <div>
+      <div class="dim">Today's code (on the screens)</div>
+      <div class="code" id="code">----</div>
+      <button class="sec small" id="rotate">New code now</button>
+    </div>
+    <div>
+      <div class="dim">Guest page</div>
+      <div id="guestPage"></div>
+      <div class="dim" style="margin-top:.6rem">Screen sharing <span id="relayBadge" class="badge"></span>
+        &nbsp; AirPlay <span id="airplayBadge" class="badge"></span></div>
+    </div>
+  </div>
+  <h2>Zones</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>Name</th><th>Screens</th><th>Guests may share</th><th></th></tr></thead>
+      <tbody id="zoneRows"></tbody>
+    </table>
+    <div class="row" style="margin-top:.8rem">
+      <input id="newZone" placeholder="New zone name"><button class="sec" id="addZone">Add zone</button>
+    </div>
+    <p class="dim">Deleting a zone leaves its screens unassigned and drops its display schedule.</p>
+  </div>
+</section>
+
+<section data-page="look" class="hidden">
+  <h2>Standby screen</h2>
+  <div class="card grid">
+    <div>
+      <div class="preview" id="standbyPreview"></div>
+      <div class="dim" id="standbyInfo" style="margin-top:.4rem"></div>
+    </div>
+    <div>
+      <p class="dim">Shown on every screen when nothing is playing: a logo (PNG, JPEG, WebP) or a looping video
+      (MP4, WebM), up to 500 MB. 1920×1080 is ideal.</p>
+      <div class="row">
+        <label class="sec" style="display:inline-block"><input type="file" id="standbyFile" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" class="hidden"><button class="sec" id="standbyPick">Upload…</button></label>
+        <button class="bad" id="standbyClear">Remove</button>
+      </div>
+      <div id="standbyMsg" class="msg"></div>
+    </div>
+  </div>
+  <h2>Colours</h2>
+  <div class="card grid">
+    <div>
+      <div class="row"><input type="color" id="accent"><span>Accent: buttons and highlights</span></div>
+      <div class="row" style="margin-top:.6rem"><input type="color" id="background"><span>Background: guest page, and behind the logo on the screens</span></div>
+      <div class="row" style="margin-top:.8rem"><button id="saveTheme">Save colours</button><button class="sec" id="resetTheme">Default colours</button></div>
+    </div>
+    <div class="preview" id="themePreview" style="flex-direction:column;gap:.5rem">
+      <div style="font-weight:600">Share to the screens</div>
+      <span id="themeBtn" style="padding:.4rem .9rem;border-radius:8px;color:#fff;font-weight:600">Show link</span>
+    </div>
+  </div>
+</section>
+
+<section data-page="apps" class="hidden">
+  <h2>Apps</h2>
+  <div class="card">
+    <div class="grid">
+      <div><div class="dim">On the hub</div><div id="appInstalled">–</div></div>
+      <div><div class="dim">Latest on GitHub</div><div id="appLatest">not checked</div></div>
+    </div>
+    <div class="row" style="margin-top:.8rem">
+      <button class="sec" id="appCheck">Check for updates</button>
+      <button id="appUpdate">Download update</button>
+      <button id="appUpdateTvs" class="hidden">Install on all online screens</button>
+    </div>
+    <div id="appMsg" class="msg"></div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <strong>GitHub access</strong>
+      <p class="dim">The repository is private, so the hub needs a read-only token: on GitHub, Settings → Developer settings →
+      Fine-grained tokens → new token, repository <em>DakotaRidgeTechnology/AndroidEVS</em> only, permission
+      <em>Contents: Read-only</em>. Stored on the hub, never shown again.</p>
+      <div class="row"><input id="token" type="password" placeholder="github_pat_…" style="flex:1"><button class="sec" id="saveToken">Save</button></div>
+      <div id="tokenState" class="dim" style="margin-top:.4rem"></div>
+    </div>
+    <div class="card">
+      <strong>Upload an APK by hand</strong>
+      <p class="dim">Instead of GitHub: a signed <code>tv-player.apk</code> or <code>controller-tablet.apk</code>.</p>
+      <div class="row">
+        <select id="uploadWhich"><option value="player">TV player</option><option value="tablet">Tablet app</option></select>
+        <input type="file" id="apkFile" accept=".apk,application/vnd.android.package-archive">
+      </div>
+      <div id="uploadMsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <strong>Tablet app</strong>
+      <p class="dim">On the tablet's browser, open <a id="tabletLink" href="/apps/controller-tablet.apk">/apps/controller-tablet.apk</a>
+      on this hub and install it (allow installs from the browser once). Or with adb: README.</p>
+    </div>
+  </div>
+</section>
+
+<section data-page="hub" class="hidden">
+  <h2>Hub</h2>
+  <div class="card grid">
+    <div><div class="dim">Version</div><div id="hubVersion"></div></div>
+    <div><div class="dim">Certificate</div><div id="hubCert"></div></div>
+  </div>
+  <div class="card">
+    <strong>Update the hub itself</strong>
+    <p class="dim">On the hub: <code>cd ~/androidevs &amp;&amp; git pull &amp;&amp; sudo tools/install-hub.sh</code>. Settings and
+    data are kept. Backups: <code>sudo /opt/evs-hub/hub-backup.sh</code> (also nightly).</p>
+  </div>
+  <div class="card">
+    <strong>Admin password</strong>
+    <div class="row" style="margin-top:.5rem">
+      <input id="oldPw" type="password" placeholder="Current password">
+      <input id="newPw" type="password" placeholder="New password (8+ characters)">
+      <button class="sec" id="changePw">Change</button>
+      <span style="flex:1"></span>
+      <button class="sec" id="signout">Sign out</button>
+    </div>
+    <div id="pwMsg" class="msg"></div>
+  </div>
+</section>
+
+</main>
+</div>
+<div id="toast"></div>
+
+<script>
+(function () {
+  var S = null, polling = null;
+  var $ = function (id) { return document.getElementById(id); };
+  function h(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === "text") e.textContent = attrs[k];
+      else if (k.indexOf("on") === 0) e[k] = attrs[k];
+      else e.setAttribute(k, attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  }
+  function toast(t) { var e = $("toast"); e.textContent = t; e.className = "show"; setTimeout(function () { e.className = ""; }, 2500); }
+  function msg(id, t, kind) { var m = $(id); m.textContent = t || ""; m.className = "msg" + (kind ? " " + kind : ""); }
+  function api(method, path, body, raw, headers) {
+    var o = { method: method, credentials: "same-origin", headers: headers || {} };
+    if (body !== undefined) { o.body = raw ? body : JSON.stringify(body); if (!raw) o.headers["Content-Type"] = "application/json"; }
+    return fetch("/admin/api/" + path, o).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { showSignin(); throw new Error("signed out"); }
+        j._status = r.status; return j;
+      });
+    });
+  }
+  function done(okText) { return function (r) { if (r.ok === false) toast(r.message || "That didn't work"); else { if (okText) toast(okText); refresh(); } }; }
+
+  // ---- signing in ----
+  var setupMode = false;
+  function showSignin() {
+    $("app").classList.add("hidden"); $("signin").classList.remove("hidden");
+    api("GET", "me").then(function (m) {
+      setupMode = !m.hasPassword;
+      $("signinTitle").textContent = setupMode ? "Set up the admin password" : "Sign in";
+      $("setupHelp").classList.toggle("hidden", !setupMode);
+      $("pw2").classList.toggle("hidden", !setupMode);
+      $("signinBtn").textContent = setupMode ? "Set password" : "Sign in";
+      (setupMode ? $("setupCode") : $("pw")).focus();
+    });
+  }
+  $("signinBtn").onclick = function () {
+    var pw = $("pw").value;
+    if (setupMode) {
+      if (pw !== $("pw2").value) return msg("signinMsg", "The passwords differ", "err");
+      api("POST", "setup", { code: $("setupCode").value, password: pw }).then(after);
+    } else api("POST", "login", { password: pw }).then(after);
+    function after(r) { if (r.ok) { $("pw").value = $("pw2").value = ""; start(); } else msg("signinMsg", r.message, "err"); }
+  };
+  $("pw").addEventListener("keydown", function (e) { if (e.key === "Enter" && !setupMode) $("signinBtn").click(); });
+
+  function start() {
+    $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
+    refresh(); pollJob();
+    if (!polling) polling = setInterval(function () { if (!document.hidden) refresh(); }, 5000);
+  }
+
+  // ---- tabs ----
+  Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (b) {
+    b.onclick = function () {
+      Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (x) { x.classList.toggle("on", x === b); });
+      Array.prototype.forEach.call(document.querySelectorAll("[data-page]"), function (p) { p.classList.toggle("hidden", p.dataset.page !== b.dataset.tab); });
+    };
+  });
+
+  // ---- state ----
+  var editing = false; // don't redraw a table while someone types in it
+  function refresh() {
+    return api("GET", "state").then(function (s) {
+      S = s;
+      if (!editing) { drawTvs(); drawZones(); }
+      drawGuests(); drawLook(); drawApps(s.apps); drawHub();
+    }).catch(function () {});
+  }
+
+  function zoneName(id) { var z = S.zones.filter(function (z) { return z.id === id; })[0]; return z ? z.name : "Unassigned"; }
+
+  function drawTvs() {
+    var body = $("tvRows"); body.textContent = "";
+    if (!S.tvs.length) body.appendChild(h("tr", {}, [h("td", { colspan: 7, class: "dim", text: "No screens yet. Set one up with tools/provision-tv.sh." })]));
+    S.tvs.forEach(function (t) {
+      var name = h("input", { value: t.name });
+      var zone = h("select", {}, [h("option", { value: "", text: "Unassigned" })].concat(S.zones.map(function (z) {
+        var o = h("option", { value: z.id, text: z.name }); if (z.id === t.zone) o.selected = true; return o;
+      })));
+      function save() { editing = false; api("POST", "tv", { id: t.id, name: name.value, zone: zone.value || null }).then(done("Saved")); }
+      name.onfocus = function () { editing = true; };
+      name.onchange = save; name.onblur = function () { editing = false; };
+      zone.onchange = save;
+      var actions = h("div", { class: "row" }, [
+        h("button", { class: "sec small", text: "Identify", onclick: function () { api("POST", "tv/identify", { id: t.id }).then(done("Showing its name for 10 s")); } }),
+        h("button", { class: "sec small", text: t.displayOn ? "Display off" : "Display on", onclick: function () { api("POST", "power", { tv: t.id, on: !t.displayOn }).then(done()); } }),
+        h("button", { class: "sec small", text: "Re-provision", onclick: function () { provision([t.id]); } }),
+        h("button", { class: "bad small", text: "Forget", onclick: function () {
+          if (confirm("Forget " + t.name + "? If it's still plugged in it comes back as a new, unassigned screen.")) api("POST", "tv/forget", { id: t.id }).then(done("Forgotten"));
+        } }),
+      ]);
+      body.appendChild(h("tr", {}, [
+        h("td", {}, [h("span", { class: "dot" + (t.online ? " on" : ""), title: t.online ? "online" : "offline" })]),
+        h("td", {}, [name]), h("td", {}, [zone]),
+        h("td", { class: "dim", text: !t.online ? "offline" : !t.displayOn ? "display off" : (t.showing || "standby") }),
+        h("td", { class: "dim", text: t.address || "–" }),
+        h("td", { class: "dim", text: (t.appVersion || "–").replace("0.1.0+", "") }),
+        h("td", {}, [actions]),
+      ]));
+    });
+  }
+
+  function provision(ids) {
+    api("POST", "provision", { ids: ids }).then(function (r) {
+      if (r.ok === false) return toast(r.message);
+      toast("Started"); $("provCard").classList.remove("hidden"); pollJob();
+    });
+  }
+  $("provAll").onclick = function () {
+    var ids = S.tvs.filter(function (t) { return t.online; }).map(function (t) { return t.id; });
+    if (!ids.length) return toast("No screens online");
+    if (confirm("Update and re-provision " + ids.length + " screen(s), one after another? Each blanks for a few seconds.")) provision(ids);
+  };
+  $("allOn").onclick = function () { api("POST", "power", { on: true }).then(done("Displays on")); };
+  $("allOff").onclick = function () { api("POST", "power", { on: false }).then(done("Displays off")); };
+
+  var jobTimer = null;
+  function pollJob() {
+    clearTimeout(jobTimer);
+    api("GET", "provision").then(function (j) {
+      if (!j.startedAt) return;
+      $("provCard").classList.remove("hidden");
+      $("provTitle").textContent = j.running ? "Provisioning " + (j.current || "") : "Last provisioning run";
+      var failed = (j.results || []).filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
+      $("provState").textContent = j.running ? "running" + (j.waiting.length ? ", " + j.waiting.length + " waiting" : "")
+        : failed.length ? "problems: " + failed.join(", ") : "all OK";
+      $("provState").className = "badge " + (j.running ? "" : failed.length ? "warn" : "ok");
+      var pre = $("provLog"), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+      pre.textContent = (j.output || []).join("\n");
+      if (atEnd) pre.scrollTop = pre.scrollHeight;
+      if (j.running) jobTimer = setTimeout(pollJob, 1500); else refresh();
+    }).catch(function () {});
+  }
+
+  function drawGuests() {
+    $("code").textContent = S.hub.code;
+    $("guestPage").textContent = S.hub.guestPage ? "https://" + S.hub.publicHost : (S.hub.publicHost ? S.hub.publicHost + ": off until the certificate is in place" : "off (no name set)");
+    badge("relayBadge", S.hub.screenShare); badge("airplayBadge", S.hub.airplay);
+  }
+  function badge(id, on) { var b = $(id); b.textContent = on ? "on" : "off"; b.className = "badge " + (on ? "ok" : "warn"); }
+  $("rotate").onclick = function () { if (confirm("Change the code now? Guests sharing now keep going; new guests need the new code.")) api("POST", "guest/rotate").then(done("New code")); };
+
+  function drawZones() {
+    var body = $("zoneRows"); body.textContent = "";
+    S.zones.forEach(function (z, i) {
+      var name = h("input", { value: z.name });
+      name.onfocus = function () { editing = true; };
+      name.onblur = function () { editing = false; };
+      name.onchange = function () { editing = false; saveZones(S.zones.map(function (x) { return x.id === z.id ? { id: x.id, name: name.value } : { id: x.id, name: x.name }; })); };
+      var guests = h("input", { type: "checkbox" }); guests.checked = z.guests;
+      guests.onchange = function () { api("POST", "zone-guests", { id: z.id, on: guests.checked }).then(done(guests.checked ? "Guests may share to " + z.name : "Closed to guests")); };
+      body.appendChild(h("tr", {}, [
+        h("td", {}, [name]), h("td", { class: "dim", text: String(z.tvs) }), h("td", {}, [guests]),
+        h("td", {}, [h("div", { class: "row" }, [
+          h("button", { class: "sec small", text: "↑", onclick: function () { move(i, -1); } }),
+          h("button", { class: "sec small", text: "↓", onclick: function () { move(i, 1); } }),
+          h("button", { class: "bad small", text: "Delete", onclick: function () {
+            if (confirm("Delete the zone " + z.name + "?")) saveZones(S.zones.filter(function (x) { return x.id !== z.id; }).map(plain));
+          } }),
+        ])]),
+      ]));
+    });
+  }
+  function plain(z) { return { id: z.id, name: z.name, guests: z.guests }; }
+  function move(i, d) {
+    var list = S.zones.map(plain), j = i + d; if (j < 0 || j >= list.length) return;
+    var t = list[i]; list[i] = list[j]; list[j] = t; saveZones(list);
+  }
+  function saveZones(list) { api("POST", "zones", { zones: list.map(function (z) {
+    var orig = S.zones.filter(function (x) { return x.id === z.id; })[0];
+    return { id: z.id, name: z.name, guests: orig ? orig.guests : false };
+  }) }).then(done("Zones saved")); }
+  $("addZone").onclick = function () {
+    var n = $("newZone").value.trim(); if (!n) return;
+    var id = n.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "zone";
+    while (S.zones.some(function (z) { return z.id === id; })) id += "_2";
+    $("newZone").value = "";
+    saveZones(S.zones.map(plain).concat([{ id: id, name: n }]));
+  };
+
+  // ---- logo and colours ----
+  var themeTouched = false;
+  function drawLook() {
+    var p = $("standbyPreview"); p.textContent = ""; p.style.background = S.theme.background;
+    if (S.standby) {
+      var src = "/standby/" + S.standby.version;
+      p.appendChild(S.standby.kind === "video" ? h("video", { src: src, autoplay: "", muted: "", loop: "", playsinline: "" }) : h("img", { src: src, alt: "" }));
+      $("standbyInfo").textContent = S.standby.fileName + " · " + Math.round(S.standby.sizeBytes / 1024) + " KB";
+    } else { p.appendChild(h("span", { class: "dim", text: "Default: \"EVS Player\" text" })); $("standbyInfo").textContent = ""; }
+    if (!themeTouched) { $("accent").value = S.theme.accent; $("background").value = S.theme.background; }
+    previewTheme();
+  }
+  function previewTheme() { $("themePreview").style.background = $("background").value; $("themeBtn").style.background = $("accent").value; }
+  $("accent").oninput = $("background").oninput = function () { themeTouched = true; previewTheme(); };
+  $("saveTheme").onclick = function () { themeTouched = false; api("POST", "theme", { accent: $("accent").value, background: $("background").value }).then(done("Colours saved: the screens update now")); };
+  $("resetTheme").onclick = function () { $("accent").value = "#2563eb"; $("background").value = "#0b1120"; themeTouched = true; previewTheme(); };
+  $("standbyPick").onclick = function (e) { e.preventDefault(); $("standbyFile").click(); };
+  $("standbyFile").onchange = function () {
+    var f = this.files[0]; if (!f) return;
+    msg("standbyMsg", "Uploading " + f.name + "…");
+    api("PUT", "standby", f, true, { "Content-Type": f.type, "X-File-Name": encodeURIComponent(f.name) }).then(function (r) {
+      $("standbyFile").value = "";
+      if (r.ok) { msg("standbyMsg", "On every screen now", "ok"); refresh(); } else msg("standbyMsg", r.message, "err");
+    });
+  };
+  $("standbyClear").onclick = function () { if (confirm("Remove the standby logo/video?")) api("DELETE", "standby").then(done("Removed")); };
+
+  // ---- apps ----
+  function drawApps(a, latest) {
+    $("appInstalled").textContent = a.installed ? a.installed.slice(0, 12) + (a.installedAt ? " · " + new Date(a.installedAt).toLocaleString() : "") : "none yet";
+    $("tokenState").textContent = a.hasToken ? "A token is saved." : "No token yet.";
+    if (latest) {
+      $("appLatest").textContent = a.latest ? a.latest.slice(0, 12) + (a.latestDate ? " · " + new Date(a.latestDate).toLocaleString() : "") : "–";
+      if (a.error) msg("appMsg", a.error, "err"); else msg("appMsg", a.updateAvailable ? "An update is available" : "Up to date", a.updateAvailable ? "" : "ok");
+    }
+  }
+  $("appCheck").onclick = function () { msg("appMsg", "Asking GitHub…"); api("GET", "apps/check").then(function (a) { drawApps(a, true); }); };
+  $("appUpdate").onclick = function () {
+    msg("appMsg", "Downloading (a minute or two)…");
+    api("POST", "apps/update").then(function (a) {
+      drawApps(a, true);
+      if (!a.error) { msg("appMsg", "Downloaded. Install it on the screens:", "ok"); $("appUpdateTvs").classList.remove("hidden"); }
+    });
+  };
+  $("appUpdateTvs").onclick = function () { $("provAll").click(); document.querySelector('nav button[data-tab=screens]').click(); };
+  $("saveToken").onclick = function () { api("POST", "apps/token", { token: $("token").value }).then(function (r) { $("token").value = ""; done("Token saved")(r); }); };
+  $("apkFile").onchange = function () {
+    var f = this.files[0]; if (!f) return;
+    msg("uploadMsg", "Uploading…");
+    api("PUT", "apps/upload?which=" + $("uploadWhich").value, f, true, { "Content-Type": "application/octet-stream" }).then(function (r) {
+      $("apkFile").value = "";
+      if (r.ok) { msg("uploadMsg", "Saved on the hub", "ok"); refresh(); } else msg("uploadMsg", r.message, "err");
+    });
+  };
+
+  // ---- hub ----
+  function drawHub() {
+    $("hubVersion").textContent = S.hub.version;
+    $("hubCert").textContent = S.hub.certificate || "none (guest page off)";
+  }
+  $("changePw").onclick = function () {
+    api("POST", "setup", { old: $("oldPw").value, password: $("newPw").value }).then(function (r) {
+      if (r.ok) { $("oldPw").value = $("newPw").value = ""; msg("pwMsg", "Password changed", "ok"); } else msg("pwMsg", r.message, "err");
+    });
+  };
+  $("signout").onclick = function () { api("POST", "logout").then(showSignin); };
+
+  api("GET", "me").then(function (m) { if (m.loggedIn) start(); else showSignin(); });
+})();
+</script>
+</body></html>

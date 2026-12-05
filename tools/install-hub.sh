@@ -73,7 +73,20 @@ fi
 
 say "User and folders"
 id evs >/dev/null 2>&1 || useradd --system --home-dir /var/lib/evs --shell /usr/sbin/nologin evs
-install -d -o evs -g evs /var/lib/evs /var/lib/evs/data /var/lib/evs/media
+install -d -o evs -g evs /var/lib/evs /var/lib/evs/data /var/lib/evs/media /var/lib/evs/apps /var/lib/evs/provision-reports
+# The admin page re-provisions boxes with adb as the hub's user: give it the installer's adb
+# key, which the boxes set up from this machine already trust (no prompt on the TV).
+user_home="$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)"
+if [ -f "$user_home/.android/adbkey" ]; then
+  install -d -o evs -g evs -m 700 /var/lib/evs/.android
+  install -o evs -g evs -m 600 "$user_home/.android/adbkey" /var/lib/evs/.android/adbkey
+  [ -f "$user_home/.android/adbkey.pub" ] && install -o evs -g evs -m 644 "$user_home/.android/adbkey.pub" /var/lib/evs/.android/adbkey.pub
+  echo "   adb key: shared with the hub (for re-provisioning from the admin page)"
+fi
+# Apps the installer already downloaded (provision-tv.sh keeps them in dist/): a head start.
+for f in tv-player.apk controller-tablet.apk; do
+  if [ -f "$REPO/dist/$f" ] && [ ! -f "/var/lib/evs/apps/$f" ]; then install -o evs -g evs -m 644 "$REPO/dist/$f" /var/lib/evs/apps/; fi
+done
 install -d -m 700 /var/lib/evs/acme
 install -d -m 755 /etc/evs
 [ -f /etc/evs/hub.env ] || install -m 644 "$REPO/deploy/hub.env.example" /etc/evs/hub.env
@@ -88,7 +101,10 @@ rm -rf /opt/evs-hub.new
 cp -r "$REPO/hub-server/build/install/hub-server" /opt/evs-hub.new
 install -m 755 "$REPO/tools/hub-cert.sh" "$REPO/tools/dns-record.py" \
   "$REPO/tools/hub-backup.sh" "$REPO/tools/hub-restore.sh" /opt/evs-hub.new/
-git -C "$REPO" describe --always --dirty --tags > /opt/evs-hub.new/VERSION 2>/dev/null || echo unknown > /opt/evs-hub.new/VERSION
+install -d /opt/evs-hub.new/tools/debloat
+install -m 755 "$REPO/tools/provision-tv.sh" /opt/evs-hub.new/tools/
+install -m 644 "$REPO"/tools/debloat/*.txt /opt/evs-hub.new/tools/debloat/
+sudo -u "$builder" git -C "$REPO" describe --always --dirty --tags > /opt/evs-hub.new/VERSION 2>/dev/null || echo unknown > /opt/evs-hub.new/VERSION
 rm -rf /opt/evs-hub.old; [ -d /opt/evs-hub ] && mv /opt/evs-hub /opt/evs-hub.old
 mv /opt/evs-hub.new /opt/evs-hub
 
@@ -122,9 +138,14 @@ if [ -x /usr/local/bin/mediamtx ]; then
 fi
 
 say "Next"
+for i in 1 2 3 4 5; do [ -f /var/lib/evs/data/admin-setup-code ] || [ -f /var/lib/evs/data/admin.json ] && break; sleep 1; done
 host="$(. /etc/evs/hub.env; echo "${EVS_PUBLIC_HOST:-}")"
 ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
 echo "   This hub's address: ${ip:-unknown}. Reserve it in the router's DHCP so it never changes."
+echo "   Admin page: http://${ip:-this-hub}:$(. /etc/evs/hub.env; echo "${EVS_PORT:-8080}")/admin"
+if [ ! -f /var/lib/evs/data/admin.json ] && [ -f /var/lib/evs/data/admin-setup-code ]; then
+  echo "   First visit asks for this setup code: $(cat /var/lib/evs/data/admin-setup-code)"
+fi
 if [ -n "$host" ] && [ ! -f /etc/evs/tls/cert.pem ]; then
   cat <<EOF
    Guest page ($host):
