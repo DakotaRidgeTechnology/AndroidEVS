@@ -142,6 +142,35 @@ ffmpeg -i input.mov -vf scale=1920:-2 -c:v libx264 -crf 20 -preset slow -r 30 \
        -c:a aac -b:a 160k -movflags +faststart reel-1080p.mp4
 ```
 
+## Building and signing the apps
+
+GitHub Actions builds the TV player and the tablet app on every change, signs them with
+the EVS key and publishes them as the **apps-latest** release. `provision-tv.sh`
+downloads the player from there, so the hub needs no Android tools.
+
+All builds must be signed with **one** key: a box only accepts an update signed like the
+installed copy, and the player can't simply be uninstalled once it controls the box. The
+key never goes in the repo. Create it once, on the hub, where Java is already installed:
+
+```bash
+sudo install -d -m 700 /etc/evs/signing
+sudo keytool -genkeypair -keystore /etc/evs/signing/evs.keystore -storetype PKCS12 -alias evs \
+     -keyalg RSA -keysize 3072 -validity 18250 -dname "CN=EVS, O=Dakota Ridge Technology"
+     # choose a strong password when asked; store it in your password manager
+sudo base64 -w0 /etc/evs/signing/evs.keystore | gh secret set EVS_SIGNING_KEYSTORE -R DakotaRidgeTechnology/AndroidEVS
+gh secret set EVS_SIGNING_PASSWORD -R DakotaRidgeTechnology/AndroidEVS     # paste the password
+gh workflow run apps.yml -R DakotaRidgeTechnology/AndroidEVS               # first build now
+```
+
+The key lives in `/etc/evs`, so the nightly hub backup keeps a copy; keep one in your
+password manager too. **If the key is lost, the boxes can't be updated** without
+re-provisioning each one from a factory reset.
+
+The build takes about 10 minutes (*Actions* tab on GitHub). Then `provision-tv.sh` finds
+it by itself. For the tablet:
+`gh release download apps-latest -R DakotaRidgeTechnology/AndroidEVS -p controller-tablet.apk`
+and install it with `adb install -r controller-tablet.apk` (USB or wireless debugging on).
+
 ## Set up a TV (onn 4K Pro)
 
 Each box takes about five minutes.

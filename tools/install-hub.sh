@@ -24,7 +24,7 @@ esac
 say "Packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq openjdk-21-jdk-headless openssl curl ca-certificates python3 >/dev/null
+apt-get install -y -qq openjdk-21-jdk-headless openssl curl ca-certificates python3 adb >/dev/null
 echo "   Java $(java -version 2>&1 | head -1)"
 
 # hub-cert.sh works with lego 5 and lego 4.

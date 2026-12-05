@@ -9,3 +9,4 @@ captures/
 hub-server/media/
 provision-reports/
 __pycache__/
+dist/

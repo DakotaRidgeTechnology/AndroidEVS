@@ -1,0 +1,84 @@
+# Builds the TV player and the tablet app, signs them with the EVS key, and publishes
+# them as the "apps-latest" release, which provision-tv.sh downloads.
+#
+# Needs two repository secrets (README, "Building and signing the apps"):
+#   EVS_SIGNING_KEYSTORE   the keystore, base64-encoded
+#   EVS_SIGNING_PASSWORD   its password
+name: Apps
+
+on:
+  push:
+    paths:
+      - "tv-player/**"
+      - "controller-tablet/**"
+      - "protocol/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - ".github/workflows/apps.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apps
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_KEY: ${{ secrets.EVS_SIGNING_KEYSTORE != '' && secrets.EVS_SIGNING_PASSWORD != '' }}
+    steps:
+      - name: Signing key present?
+        if: env.HAS_KEY != 'true'
+        run: |
+          echo "::notice::No signing key yet: add the EVS_SIGNING_KEYSTORE and EVS_SIGNING_PASSWORD secrets (README, 'Building and signing the apps'). Nothing published."
+
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+
+      - uses: actions/setup-java@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Android SDK packages
+        if: env.HAS_KEY == 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" >/dev/null
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Build and sign
+        if: env.HAS_KEY == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.EVS_SIGNING_KEYSTORE }}
+          EVS_SIGNING_PASSWORD: ${{ secrets.EVS_SIGNING_PASSWORD }}
+        run: |
+          export EVS_SIGNING_KEYSTORE="$RUNNER_TEMP/evs.keystore"
+          echo "$KEYSTORE_B64" | base64 -d > "$EVS_SIGNING_KEYSTORE"
+          for i in 1 2 3; do ./gradlew --no-daemon :tv-player:assembleRelease :controller-tablet:assembleRelease && break; sleep 30; done
+          rm -f "$EVS_SIGNING_KEYSTORE"
+          mkdir -p dist
+          cp tv-player/build/outputs/apk/release/tv-player-release.apk dist/tv-player.apk
+          cp controller-tablet/build/outputs/apk/release/controller-tablet-release.apk dist/controller-tablet.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify dist/tv-player.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify dist/controller-tablet.apk
+          echo "$GITHUB_SHA" > dist/BUILD.txt
+
+      - name: Publish release "apps-latest"
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Built from ${GITHUB_SHA::7} (${GITHUB_REF_NAME}) on $(date -u +%Y-%m-%d). Install with tools/provision-tv.sh, which downloads tv-player.apk from here."
+          if gh release view apps-latest >/dev/null 2>&1; then
+            gh release edit apps-latest --notes "$notes"
+          else
+            gh release create apps-latest --prerelease --title "EVS apps (latest build)" --notes "$notes" --target "$GITHUB_SHA"
+          fi
+          gh release upload apps-latest dist/tv-player.apk dist/controller-tablet.apk dist/BUILD.txt --clobber

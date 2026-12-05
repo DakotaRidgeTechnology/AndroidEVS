@@ -6,7 +6,8 @@
 #   --name "Perimeter 1"   Name on the tablet, and the name guests see when casting
 #   --zone perimeter       Zone to join (id or name, e.g. "Front desk"); new zones are
 #                          made on the tablet first. Without it the TV shows as Unassigned
-#   --apk <file>           Player APK (default: tv-player debug build)
+#   --apk <file>           Player APK (default: a local build, else the latest release,
+#                          downloaded with gh into dist/)
 #   --hub ws://h:8080/ws   Hub address, if mDNS discovery isn't available
 #   --dry-run              Show what would change; change nothing
 #   --keep-wifi            Leave Wi-Fi on (default: off when the box has a wired connection)
@@ -23,7 +24,7 @@ ADB="${ADB:-adb}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PKG=com.dakotaridge.evs.tv
 ADMIN="$PKG/.EvsDeviceAdmin"
-APK="$HERE/../tv-player/build/outputs/apk/debug/tv-player-debug.apk"
+APK=""
 NAME="" ZONE="" HUB="" DRY=0 KEEP_WIFI=0 OWNER=1
 
 TARGET="${1:-}"; [ -n "$TARGET" ] || { sed -n '2,17p' "$0"; exit 2; }; shift
@@ -39,6 +40,28 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
+
+command -v "$ADB" >/dev/null || { echo "adb is not installed. On Ubuntu: sudo apt install adb (or re-run tools/install-hub.sh)" >&2; exit 1; }
+
+# The player: --apk; else a local signed release build; else the signed build GitHub
+# Actions publishes as the "apps-latest" release (downloaded into dist/); else a local
+# debug build. (An unsigned release build is named *-unsigned.apk and is never used.)
+if [ -z "$APK" ]; then
+  [ -f "$HERE/../tv-player/build/outputs/apk/release/tv-player-release.apk" ] \
+    && APK="$HERE/../tv-player/build/outputs/apk/release/tv-player-release.apk"
+  if [ -z "$APK" ] && command -v gh >/dev/null; then
+    echo "Getting the player from the apps-latest release..."
+    mkdir -p "$HERE/../dist"
+    gh release download apps-latest -R DakotaRidgeTechnology/AndroidEVS -p tv-player.apk -D "$HERE/../dist" --clobber \
+      && APK="$HERE/../dist/tv-player.apk"
+  fi
+  if [ -z "$APK" ] && [ -f "$HERE/../dist/tv-player.apk" ]; then APK="$HERE/../dist/tv-player.apk"; fi
+  if [ -z "$APK" ] && [ -f "$HERE/../tv-player/build/outputs/apk/debug/tv-player-debug.apk" ]; then
+    APK="$HERE/../tv-player/build/outputs/apk/debug/tv-player-debug.apk"
+    echo "Note: using a debug build signed with this computer's own key. Later updates must come"
+    echo "from this computer too; for boxes in service use the signed release (see README)."
+  fi
+fi
 
 # An IP address means network adb; anything else is an adb serial (USB or emulator).
 if [[ "$TARGET" =~ ^[0-9.]+(:[0-9]+)?$ ]]; then
@@ -71,7 +94,7 @@ say "Install player"
 if [ -f "$APK" ]; then
   do_ a install -r -g "$APK" >/dev/null && echo "   installed $(basename "$APK")"
 else
-  sh pm path "$PKG" >/dev/null 2>&1 || { echo "APK not found: $APK (build it with ./gradlew :tv-player:assembleDebug)"; exit 1; }
+  sh pm path "$PKG" >/dev/null 2>&1 || { echo "No player app found. Publish one with GitHub Actions (README, 'Building and signing the apps') or pass --apk <file>."; exit 1; }
   echo "   APK not found; keeping installed version"
 fi
 do_ a shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow

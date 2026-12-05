@@ -16,9 +16,23 @@ android {
         versionName = "0.1.0"
     }
 
+    // Release builds are signed with the EVS key when it is provided (GitHub Actions, or a
+    // PC that has it): EVS_SIGNING_KEYSTORE = path to the keystore, EVS_SIGNING_PASSWORD.
+    // The key is never in the repo; see README, "Building and signing the apps".
+    val evsKeystore = System.getenv("EVS_SIGNING_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (evsKeystore != null) create("evs") {
+            storeFile = evsKeystore
+            storePassword = System.getenv("EVS_SIGNING_PASSWORD")
+            keyAlias = System.getenv("EVS_SIGNING_ALIAS") ?: "evs"
+            keyPassword = System.getenv("EVS_SIGNING_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (evsKeystore != null) signingConfig = signingConfigs.getByName("evs")
         }
     }
 
