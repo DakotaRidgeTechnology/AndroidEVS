@@ -74,7 +74,7 @@ class AirPlay(
             }.onFailure { log.warn("Could not start AirPlay receiver for {}: {}", spec.name, it.message) }.getOrNull() ?: continue
             running[spec.zoneId] = Running(spec, p)
             Thread({
-                p.inputStream.bufferedReader().forEachLine { line -> log.debug("[{}] {}", spec.name, line) }
+                p.inputStream.bufferedReader().forEachLine { line -> log.info("[{}] {}", spec.name, line) }
             }, "airplay-${spec.zoneId}").apply { isDaemon = true }.start()
             log.info("AirPlay receiver \"{}\" on port {}", spec.name, spec.port)
         }
