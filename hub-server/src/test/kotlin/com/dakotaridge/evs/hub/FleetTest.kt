@@ -17,11 +17,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FleetTest {
-    /** Records what a peer is sent, apart from the standby screen announced on connect. */
+    /** Records what a peer is sent, apart from the standby screen and its own name. */
     private class Inbox : Peer {
         val got = mutableListOf<Message>()
         val standby = mutableListOf<Message.Standby>()
-        override fun send(message: Message) { if (message is Message.Standby) standby += message else got += message }
+        val placement = mutableListOf<Message.Placement>()
+        override fun send(message: Message) {
+            when (message) {
+                is Message.Standby -> standby += message
+                is Message.Placement -> placement += message
+                else -> got += message
+            }
+        }
     }
 
     private var now = 100_000L
@@ -255,5 +262,17 @@ class FleetTest {
     fun namesSortNaturallyBeforeAnyArranging() {
         assertEquals(listOf("Perimeter 2", "Perimeter 10", "perimeter 11"),
             listOf("Perimeter 10", "perimeter 11", "Perimeter 2").sortedWith(naturalOrder))
+    }
+
+    @Test
+    fun eachTvIsToldItsNameOnceAndAgainWhenRenamed() {
+        val f = fleet()
+        val tvs = installed(f)
+        val tv1 = tvs.getValue("tv1")
+        assertEquals(Message.Placement("Perimeter 1", "Perimeter"), tv1.placement.last())
+        val before = tv1.placement.size
+        f.handleControl(Message.AssignTv("tv8", "Lobby desk", Zones.FRONT_DESK))
+        assertEquals(before, tv1.placement.size)   // others' changes aren't repeated to it
+        assertEquals("Lobby desk", tvs.getValue("tv8").placement.last().name)
     }
 }

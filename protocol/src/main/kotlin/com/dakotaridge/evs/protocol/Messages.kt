@@ -89,6 +89,10 @@ sealed interface Message {
     @Serializable @SerialName("show_identity")
     data class ShowIdentity(val name: String, val zone: String?, val seconds: Int = 10) : Message
 
+    /** This TV's name and zone name, shown small on its standby screen. Sent on connect and on change. */
+    @Serializable @SerialName("placement")
+    data class Placement(val name: String, val zone: String?) : Message
+
     /** Wake (TV on, input switched to the box) or sleep (TV standby). */
     @Serializable @SerialName("power")
     data class Power(val on: Boolean) : Message

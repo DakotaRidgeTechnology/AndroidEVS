@@ -48,6 +48,8 @@ class EvsTvApp : Application() {
         }.commit()
         hub.reconnect()
     }
+    /** This TV's name and zone as the hub knows them, kept so they show before it connects. */
+    val placement = MutableStateFlow<Message.Placement?>(null)
     var kioskStatus: List<String> = emptyList()
         private set
     lateinit var standbyCache: StandbyCache
@@ -70,6 +72,7 @@ class EvsTvApp : Application() {
             }
         }
         standby.value = standbyCache.current()
+        setup.getString("shown_name", null)?.let { placement.value = Message.Placement(it, setup.getString("shown_zone", null)) }
         hub = HubConnection(
             client = http,
             url = hubLocator::url,
@@ -93,6 +96,12 @@ class EvsTvApp : Application() {
                 identity.value = msg
                 delay(msg.seconds * 1_000L)
                 identity.value = null
+            }
+        }
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.Placement>().collect { p ->
+                placement.value = p
+                setup.edit().putString("shown_name", p.name).putString("shown_zone", p.zone).apply()
             }
         }
         scope.launch {

@@ -60,7 +60,10 @@ class Fleet(
     /** How far ahead a synced start is scheduled, so every TV can buffer first. */
     private val syncLeadMs: Long = 2_000,
 ) {
-    private class TvEntry(var status: TvStatus, var peer: Peer?, var lastSeen: Long)
+    private class TvEntry(var status: TvStatus, var peer: Peer?, var lastSeen: Long) {
+        /** What this TV was last told about its name and zone. */
+        var placementSent: Message.Placement? = null
+    }
 
     private val tvs = LinkedHashMap<String, TvEntry>()
 
@@ -321,6 +324,12 @@ class Fleet(
     private fun broadcastFleet() {
         val msg = Message.Fleet(snapshot())
         controllers.forEach { it.send(msg) }
+        // Each TV shows its own name: tell the ones whose name or zone (or zone's name) changed.
+        tvs.values.forEach { e ->
+            val peer = e.peer ?: return@forEach
+            val p = Message.Placement(e.status.name, e.status.zone?.let { findZone(it)?.name })
+            if (p != e.placementSent) { peer.send(p); e.placementSent = p }
+        }
     }
 
     private fun saveAssignments() {

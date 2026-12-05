@@ -167,6 +167,7 @@ private fun WebSurface(url: String) {
 @Composable
 private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
     val standby by app.standby.collectAsStateWithLifecycle()
+    val placement by app.placement.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         when (standby?.info?.kind) {
             StandbyInfo.Kind.IMAGE -> StandbyImage(standby!!.file)
@@ -175,6 +176,13 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
                 Text("EVS Player", color = Color.White, fontSize = 40.sp)
                 Text("Upload a standby logo or video from the tablet", color = Color.Gray, fontSize = 20.sp)
             }
+        }
+        // Which screen this is, so installers and staff can tell the boxes apart.
+        placement?.let { p ->
+            Text(
+                listOfNotNull(p.name, p.zone).joinToString("  ·  "), color = Color(0xCCFFFFFF), fontSize = 16.sp,
+                modifier = Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(8.dp),
+            )
         }
         // Installer hints stay small and only show when something needs attention.
         val hints = buildList {

@@ -30,8 +30,13 @@ import kotlin.test.assertTrue
 
 class ServerTest {
     private suspend fun DefaultClientWebSocketSession.say(m: Message) = send(Frame.Text(m.encode()))
-    private suspend fun DefaultClientWebSocketSession.next(): Message =
-        decodeMessage((incoming.receive() as Frame.Text).readText())
+    private suspend fun DefaultClientWebSocketSession.next(): Message {
+        // A TV is told its name whenever it (or the fleet) changes; these tests don't look at that.
+        while (true) {
+            val m = decodeMessage((incoming.receive() as Frame.Text).readText())
+            if (m !is Message.Placement) return m
+        }
+    }
 
     @Test
     fun tabletSendsToPerimeterAndTvReceivesPlay() = testApplication {
