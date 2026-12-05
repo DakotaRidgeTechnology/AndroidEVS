@@ -9,7 +9,7 @@
 #   --apk <file>           Player APK (default: tv-player debug build)
 #   --hub ws://h:8080/ws   Hub address, if mDNS discovery isn't available
 #   --dry-run              Show what would change; change nothing
-#   --keep-wifi            Leave Wi-Fi on (default: off, boxes use Ethernet)
+#   --keep-wifi            Leave Wi-Fi on (default: off when the box has a wired connection)
 #   --no-owner             Skip device-owner (kiosk) setup
 #
 # Before running: factory reset, choose "Set up basic TV" (no Google account), then
@@ -122,7 +122,13 @@ if [ -n "$NAME" ]; then
   do_ a shell cmd bluetooth_manager set-name "$(q "$NAME")" >/dev/null 2>&1 || true
 fi
 if [ "$KEEP_WIFI" = 0 ]; then
-  if [ "$(sh settings get global wifi_on)" != 0 ]; then do_ a shell cmd wifi set-wifi-enabled disabled >/dev/null; echo "   Wi-Fi ${VERB}off (Ethernet only)"; fi
+  # Only with a working wired connection: on a Wi-Fi-only box (no port, or unplugged)
+  # turning Wi-Fi off would cut this very connection.
+  if ! sh ip -o -4 addr show 2>/dev/null | grep -qE '^[0-9]+: eth[0-9]+ .*inet '; then
+    echo "   Wi-Fi kept on: no wired connection on this box"
+  elif [ "$(sh settings get global wifi_on)" != 0 ]; then
+    do_ a shell cmd wifi set-wifi-enabled disabled >/dev/null; echo "   Wi-Fi ${VERB}off (Ethernet only)"
+  fi
 fi
 
 say "HDMI-CEC (TV power and input follow the box)"
