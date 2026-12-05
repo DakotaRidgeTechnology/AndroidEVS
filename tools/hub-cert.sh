@@ -92,17 +92,17 @@ if [ "$major" = 5 ]; then
   if [ -n "$(ls -A "$STATE_DIR" 2>/dev/null)" ]; then
     "$LEGO" migrate --path "$STATE_DIR" >"$tmp/migrate.log" 2>&1 || { echo "lego migrate failed:" >&2; cat "$tmp/migrate.log" >&2; }
   fi
-  cmd=(run "${args[@]}" --key-type EC256 --cert.name "$HOST")
+  cmd=(run "${args[@]}" --key-type EC384 --cert.name "$HOST")
   [ -n "$force" ] && cmd+=(--renew-force)
   # Run by hand: no random pause before a renewal (the daily timer keeps it).
   [ -t 1 ] && cmd+=(--no-random-sleep)
   [ -n "$(find_file crt)" ] || echo "Requesting a certificate for $HOST via $PROVIDER DNS (takes 1-3 minutes)..."
 else
   if [ -n "$(find_file crt)" ] && [ -z "$force" ]; then
-    cmd=("${args[@]}" --key-type ec256 renew --days 30)
+    cmd=("${args[@]}" --key-type ec384 renew --days 30)
   else
     echo "Requesting a certificate for $HOST via $PROVIDER DNS (takes 1-3 minutes)..."
-    cmd=("${args[@]}" --key-type ec256 run)
+    cmd=("${args[@]}" --key-type ec384 run)
   fi
 fi
 if ! "$LEGO" "${cmd[@]}" 2>&1 | tee "$tmp/lego.log"; then
