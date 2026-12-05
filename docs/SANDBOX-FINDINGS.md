@@ -50,9 +50,15 @@ Tested here:
   converted to PKCS#8, installed with 640 permissions, and settings were read without
   executing them.
 * The hub builds on a machine with no Android SDK (as on the mini PC).
+* `dns-record.py` (the automatic A record) was tested against a local mock of the
+  Cloudflare and GoDaddy APIs, using their documented request and response formats.
+  Covered: create, already right (no write), address changed (update), dry run (no
+  write), bad Cloudflare token, a name in no zone, a wrong GoDaddy key (401), and GoDaddy
+  refusing API access (403). `hub-cert.sh` was then run end to end with each provider.
+  With GoDaddy refusing, it stops with a pointer to the CNAME fallback.
 
 Not tested here:
-* A real Let's Encrypt DNS-01 run. The sandbox blocks downloading lego, and a real run
+* The real Cloudflare and GoDaddy APIs, and a real Let's Encrypt DNS-01 run. The sandbox blocks downloading lego, and a real run
   needs the DNS provider's API token. The first run on the hub should use `--staging`.
 * `tools/install-hub.sh` on a real Ubuntu machine. This sandbox has no systemd. The unit
   files pass `systemd-analyze verify`.

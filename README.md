@@ -49,13 +49,17 @@ Guests open `https://connect.example.com` (the name is a setting). The certifica
 from Let's Encrypt by **DNS challenge**: no port is opened to the internet. Network
 layout, DNS record and firewall rules: **[docs/NETWORK.md](docs/NETWORK.md)**.
 
-1. Point the name at the hub's LAN address in public DNS (`connect.example.com → 10.20.0.10`).
-2. Put your DNS provider and an API token in `/etc/evs/dns.env` (the file lists the
-   common providers; any of [lego's ~150](https://go-acme.github.io/lego/dns/) works).
-3. `sudo /opt/evs-hub/hub-cert.sh --staging`: a dry run against Let's Encrypt's test
-   service, to check the DNS access.
-4. `sudo /opt/evs-hub/hub-cert.sh`: the real certificate. From then on the daily
-   `evs-cert.timer` renews it and restarts the hub to load it.
+1. Put your DNS provider and an API key in `/etc/evs/dns.env`. **Cloudflare** and
+   **GoDaddy** are filled in for; any of [lego's ~150 providers](https://go-acme.github.io/lego/dns/)
+   works for the certificate.
+2. `sudo /opt/evs-hub/hub-cert.sh --staging`: a dry run against Let's Encrypt's test
+   service that checks the DNS access and changes nothing.
+3. `sudo /opt/evs-hub/hub-cert.sh`: points the name at the hub's LAN address (Cloudflare,
+   GoDaddy; others by hand) and gets the certificate. From then on the daily
+   `evs-cert.timer` renews it, restarts the hub to load it, and keeps the record correct.
+
+GoDaddy only allows its API on some accounts. If it refuses, a one-time CNAME to a free
+Cloudflare zone keeps everything automatic: see NETWORK.md, *GoDaddy without API access*.
 
 The page itself is a placeholder until the share portal is built (see PLAN, phase 6).
 

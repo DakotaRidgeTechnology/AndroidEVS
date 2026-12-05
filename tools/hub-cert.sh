@@ -9,8 +9,11 @@
 #   sudo /opt/evs-hub/hub-cert.sh --force     get a new certificate now
 #
 # Settings: EVS_PUBLIC_HOST etc. in /etc/evs/hub.env, provider access in /etc/evs/dns.env.
+# With EVS_DNS_RECORD=auto (Cloudflare, GoDaddy) it also keeps the name's A record
+# pointed at this hub's LAN address, so the address never has to be typed in anywhere.
 set -euo pipefail
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
 CONF_DIR="${EVS_CONF_DIR:-/etc/evs}"
 STATE_DIR="${EVS_ACME_DIR:-/var/lib/evs/acme}"
 LEGO="${EVS_LEGO:-lego}"
@@ -64,14 +67,31 @@ args=(--path "$STATE_DIR" --accept-tos --dns "$PROVIDER" --domains "$HOST" --key
 # name with the hub's LAN address (split DNS).
 args+=(--dns.resolvers "${EVS_DNS_RESOLVERS:-1.1.1.1:53}")
 
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+
+# The name -> this hub's address. Not needed for the certificate, only for guests.
+if [ "${EVS_DNS_RECORD:-auto}" = auto ]; then
+  python3 "$HERE/dns-record.py" ${staging:+--dry-run} || echo "(continuing: the certificate doesn't depend on it)"
+fi
+
 umask 077
 mkdir -p "$STATE_DIR"
 crt="$STATE_DIR/certificates/$HOST.crt"
 if [ -f "$crt" ] && [ -z "$force" ]; then
-  "$LEGO" "${args[@]}" renew --days 30
+  cmd=(renew --days 30)
 else
   echo "Requesting a certificate for $HOST via $PROVIDER DNS (takes 1-3 minutes)..."
-  "$LEGO" "${args[@]}" run
+  cmd=(run)
+fi
+if ! "$LEGO" "${args[@]}" "${cmd[@]}" 2>&1 | tee "$tmp/lego.log"; then
+  if [ "$PROVIDER" = godaddy ] && grep -qiE "ACCESS_DENIED|not allowed access" "$tmp/lego.log"; then
+    echo >&2
+    echo "GoDaddy refused API access. GoDaddy only allows its DNS API on some accounts." >&2
+    echo "Use the one-time CNAME setup instead: docs/NETWORK.md, 'GoDaddy without API access'." >&2
+  elif [ "$PROVIDER" = godaddy ] && grep -qiE "UNABLE_TO_AUTHENTICATE|401" "$tmp/lego.log"; then
+    echo "GoDaddy didn't accept the key: check GODADDY_API_KEY/SECRET (Production key, not OTE)." >&2
+  fi
+  exit 1
 fi
 [ -f "$crt" ] || { echo "lego finished but $crt is missing" >&2; exit 1; }
 
@@ -81,7 +101,6 @@ if [ -n "$staging" ]; then
 fi
 
 # Install where the hub reads it: the chain as is, the key as PKCS#8.
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 cp "$crt" "$tmp/cert.pem"
 openssl pkey -in "$STATE_DIR/certificates/$HOST.key" -out "$tmp/key.pem"
 expires="$(openssl x509 -noout -enddate -in "$tmp/cert.pem" | cut -d= -f2)"

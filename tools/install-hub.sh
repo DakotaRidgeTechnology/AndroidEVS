@@ -17,7 +17,7 @@ say() { printf '\n== %s\n' "$*"; }
 say "Packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq openjdk-21-jdk-headless openssl curl ca-certificates >/dev/null
+apt-get install -y -qq openjdk-21-jdk-headless openssl curl ca-certificates python3 >/dev/null
 echo "   Java $(java -version 2>&1 | head -1)"
 
 if ! command -v lego >/dev/null; then
@@ -49,7 +49,7 @@ builder="${SUDO_USER:-root}"
 sudo -u "$builder" -H bash -c "cd '$REPO' && ./gradlew -q :hub-server:installDist"
 rm -rf /opt/evs-hub.new
 cp -r "$REPO/hub-server/build/install/hub-server" /opt/evs-hub.new
-install -m 755 "$REPO/tools/hub-cert.sh" /opt/evs-hub.new/hub-cert.sh
+install -m 755 "$REPO/tools/hub-cert.sh" "$REPO/tools/dns-record.py" /opt/evs-hub.new/
 rm -rf /opt/evs-hub.old; [ -d /opt/evs-hub ] && mv /opt/evs-hub /opt/evs-hub.old
 mv /opt/evs-hub.new /opt/evs-hub
 
@@ -68,13 +68,15 @@ fi
 
 say "Next"
 host="$(. /etc/evs/hub.env; echo "${EVS_PUBLIC_HOST:-}")"
+ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+echo "   This hub's address: ${ip:-unknown}. Reserve it in the router's DHCP so it never changes."
 if [ -n "$host" ] && [ ! -f /etc/evs/tls/cert.pem ]; then
   cat <<EOF
-   Guest page ($host) needs a certificate:
-   1. Point $host at this hub's LAN address (see docs/NETWORK.md).
-   2. Fill in your DNS provider in /etc/evs/dns.env:   sudo nano /etc/evs/dns.env
-   3. sudo /opt/evs-hub/hub-cert.sh --staging    (a dry run against Let's Encrypt's test service)
-   4. sudo /opt/evs-hub/hub-cert.sh              (the real one; renewals are automatic)
+   Guest page ($host):
+   1. Fill in your DNS provider (Cloudflare or GoDaddy):  sudo nano /etc/evs/dns.env
+   2. sudo /opt/evs-hub/hub-cert.sh --staging   (dry run: checks DNS access, changes nothing)
+   3. sudo /opt/evs-hub/hub-cert.sh             (points $host at ${ip:-this hub}, gets the certificate)
+   After that, renewal and the DNS record are kept up to date automatically.
 EOF
 else
   echo "   Done. Logs: journalctl -u evs-hub -f"

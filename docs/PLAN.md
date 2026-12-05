@@ -80,7 +80,7 @@ URLs. YouTube (embedded player) is best-effort only; web pages are not time-base
 | Network | Own VLAN for hub, boxes and tablet; guest Wi-Fi separate, allowed only to the hub's 443 ([NETWORK.md](NETWORK.md)) |
 | Content | MP4: HEVC 4K or H.264 1080p, 30 fps (README *Content*); hub-side conversion planned |
 | Hub OS | Ubuntu Server, installed by `tools/install-hub.sh` as a systemd service |
-| Guest page name | `connect.example.com`, changeable in `/etc/evs/hub.env`; Let's Encrypt DNS-01, renewed daily by timer |
+| Guest page name | `connect.example.com`, changeable in `/etc/evs/hub.env`; Let's Encrypt DNS-01, renewed daily by timer; Cloudflare and GoDaddy also get the A record set automatically |
 
 ## Hub hardware
 

@@ -46,8 +46,12 @@ doesn't cross networks.
 
 ## The guest page name: `connect.example.com`
 
-**DNS record.** In the public DNS for `example.com`, add an A record:
-`connect.example.com → 10.20.0.10` (the hub's private address).
+**DNS record.** The public DNS holds an A record `connect.example.com → <hub's LAN address>`,
+for example `10.20.0.10`. **You don't need to know the address in advance:** with
+Cloudflare or GoDaddy, `hub-cert.sh` creates the record from the hub's own address and
+checks it daily (`EVS_DNS_RECORD=auto` in `dns.env`). Still reserve the hub's address in
+the router's DHCP, so guests' phones never hold a stale one. With other DNS providers,
+add the record by hand; `install-hub.sh` prints the address.
 
 * It works for every guest device, including phones that use their own DNS (Android's
   Private DNS, iCloud Private Relay, a browser's secure DNS) and ignore the router's.
@@ -73,6 +77,9 @@ provider. The certificate is checked daily, renewed 30 days before it expires (t
 and reconnect. Certificates are logged publicly (Certificate Transparency), so the name
 `connect.example.com` becomes visible; nothing else about the setup does.
 
+The name and the provider are independent: `example.com` can be at GoDaddy and a test
+domain at Cloudflare. Each hub's `dns.env` names the provider of its own name.
+
 **Changing the name later.**
 
 1. Edit `EVS_PUBLIC_HOST` in `/etc/evs/hub.env`.
@@ -81,6 +88,28 @@ and reconnect. Certificates are logged publicly (Certificate Transparency), so t
    restarts the hub.
 
 To turn the guest page off, leave `EVS_PUBLIC_HOST` empty.
+
+## GoDaddy without API access
+
+GoDaddy only allows its DNS API on some accounts (in 2024 it limited the API to larger
+accounts). If `hub-cert.sh --staging` stops with *GoDaddy refused API access*, keep the
+domain at GoDaddy and let a free Cloudflare zone answer the certificate challenge instead.
+This is a one-time setup and nothing moves:
+
+1. Use any domain already on Cloudflare (the free plan is enough), e.g. your test
+   domain, here `example-test.com`.
+2. In GoDaddy's DNS for `example.com`, add two records by hand, once:
+
+   | Type | Name | Value |
+   |---|---|---|
+   | A | `connect` | the hub's address (reserve it in DHCP) |
+   | CNAME | `_acme-challenge.connect` | `_acme-challenge.connect-example-com.example-test.com` |
+
+3. In `/etc/evs/dns.env`: `EVS_DNS_PROVIDER=cloudflare`, a Cloudflare token for
+   `example-test.com`, and `EVS_DNS_RECORD=off` (the A record lives at GoDaddy).
+
+Let's Encrypt follows the CNAME, so the challenge TXT record is written in Cloudflare and
+renewals stay automatic. The certificate is still for `connect.example.com`.
 
 ## Guest casting with Chromecast
 
