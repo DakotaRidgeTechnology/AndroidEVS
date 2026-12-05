@@ -84,14 +84,16 @@ fi
 umask 077
 mkdir -p "$STATE_DIR"
 # lego names the files after the certificate; find them wherever this version keeps them.
-find_file() { find "$STATE_DIR" -type f -name "$HOST.$1" -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-; }
+# The staging (test) data lives in $STATE_DIR/staging: never pick it up for the real one.
+find_file() {
+  find "$STATE_DIR" \( -path "$STATE_DIR/staging" -prune \) -o -type f -name "$HOST.$1" -printf '%T@ %p\n' 2>/dev/null \
+    | sort -n | tail -1 | cut -d' ' -f2-
+}
 
 if [ "$major" = 5 ]; then
-  # lego 5: "run" gets a certificate or renews it when due (it picks the date itself);
-  # data from lego 4 is converted first.
-  if [ -n "$(ls -A "$STATE_DIR" 2>/dev/null)" ]; then
-    "$LEGO" migrate --path "$STATE_DIR" >"$tmp/migrate.log" 2>&1 || { echo "lego migrate failed:" >&2; cat "$tmp/migrate.log" >&2; }
-  fi
+  # lego 5: "run" gets a certificate or renews it when due (it picks the date itself).
+  # "lego migrate" (for lego 4 data) asks for confirmation, so it isn't run here: if lego 5
+  # can't use old data it just gets a new certificate, which is harmless.
   cmd=(run "${args[@]}" --key-type EC384 --cert.name "$HOST")
   [ -n "$force" ] && cmd+=(--renew-force)
   # Run by hand: no random pause before a renewal (the daily timer keeps it).
