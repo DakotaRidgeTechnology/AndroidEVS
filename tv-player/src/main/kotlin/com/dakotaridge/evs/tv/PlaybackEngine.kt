@@ -4,10 +4,13 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.dakotaridge.evs.protocol.Correction
+import com.dakotaridge.evs.protocol.DriftCorrector
 import com.dakotaridge.evs.protocol.HubConnection
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.PlaybackState
+import com.dakotaridge.evs.protocol.SyncSchedule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,7 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.abs
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the TV screen should show. */
 sealed interface Screen {
@@ -26,24 +29,23 @@ sealed interface Screen {
 
 /**
  * Carries out the hub's commands on this TV. Video starts on the hub-clock instant the
- * hub chose, and is then kept on schedule: small drift is corrected by nudging the
- * playback speed, large drift by seeking.
+ * hub chose and is kept there by [DriftCorrector] (tested in SyncSimulationTest).
+ * All timing uses [HubConnection.now], a monotonic clock, never wall time.
  */
 class PlaybackEngine(
     private val player: ExoPlayer,
     private val hub: HubConnection,
     private val hubLocator: HubLocator,
     private val scope: CoroutineScope, // must run on the main thread: ExoPlayer requires it
+    private val corrector: DriftCorrector = DriftCorrector(),
 ) {
-    private data class Schedule(val startAtHubMs: Long, val startPositionMs: Long, val loop: Boolean)
-
     private val _screen = MutableStateFlow<Screen>(Screen.Idle)
     val screen: StateFlow<Screen> = _screen
 
     private var source: MediaSource? = null
-    private var schedule: Schedule? = null
+    private var schedule: SyncSchedule? = null
     private var startJob: Job? = null
-    @Volatile var externalActivity: String? = null
+    var externalActivity: String? = null
         set(value) { field = value; report() }
 
     fun start() {
@@ -69,33 +71,31 @@ class PlaybackEngine(
         startJob?.cancel()
         source = cmd.source
         when (val s = cmd.source) {
-            is MediaSource.HubFile -> playVideo("${hubHttpBase()}/media/${s.path}", cmd)
+            is MediaSource.HubFile -> playVideo("${HubLocator.httpBase(hubLocator.url())}/media/${s.path}", cmd)
             is MediaSource.StreamUrl -> playVideo(s.url, cmd)
-            is MediaSource.YouTube -> showWeb(
-                "https://www.youtube.com/embed/${s.videoId}?autoplay=1&controls=0&rel=0" +
-                    if (cmd.loop) "&loop=1&playlist=${s.videoId}" else ""
-            )
+            is MediaSource.YouTube -> showWeb(youTubeEmbedUrl(s.videoId, cmd.loop))
             is MediaSource.WebPage -> showWeb(s.url)
         }
         report()
     }
 
-    private fun hubHttpBase() = HubLocator.httpBase(hubLocator.url())
-
     private fun playVideo(url: String, cmd: Message.Play) {
-        schedule = Schedule(cmd.startAtHubMs, cmd.startPositionMs, cmd.loop)
+        val sched = SyncSchedule(cmd.startAtHubMs, cmd.startPositionMs, cmd.loop)
+        schedule = sched
         player.setMediaItem(MediaItem.fromUri(url))
         player.repeatMode = if (cmd.loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         player.playbackParameters = PlaybackParameters.DEFAULT
         player.playWhenReady = false
-        player.prepare()
-        val localStart = hub.clock.toLocal(cmd.startAtHubMs)
-        val late = (System.currentTimeMillis() - localStart).coerceAtLeast(0)
-        player.seekTo(cmd.startPositionMs + late)
+        player.prepare() // buffer during the hub's lead time
         _screen.value = Screen.Video
         startJob = scope.launch {
-            delay(localStart - System.currentTimeMillis())
-            player.play()
+            // A start time is only meaningful once we know the hub's clock.
+            withTimeoutOrNull(3_000) { while (!hub.clock.isReady) delay(50) }
+            val localStart = hub.clock.toLocal(sched.startAtHubMs)
+            val late = (hub.now() - localStart).coerceAtLeast(0)
+            player.seekTo(sched.startPositionMs + late)
+            delay(localStart - hub.now())
+            player.play() // if still buffering it starts late; drift correction catches up
         }
     }
 
@@ -118,23 +118,11 @@ class PlaybackEngine(
     private fun correctDrift() {
         val s = schedule ?: return
         if (!player.isPlaying) return
-        var expected = s.startPositionMs + (hub.clock.hubNow() - s.startAtHubMs)
         val duration = player.duration.takeIf { it > 0 }
-        if (s.loop && duration != null) expected = Math.floorMod(expected, duration)
-        var error = player.currentPosition - expected
-        // Across a loop boundary, the short way round is the real error.
-        if (s.loop && duration != null) error = Math.floorMod(error + duration / 2, duration) - duration / 2
-        when {
-            abs(error) > SEEK_THRESHOLD_MS -> {
-                player.seekTo(expected)
-                player.playbackParameters = PlaybackParameters.DEFAULT
-            }
-            abs(error) > SPEED_THRESHOLD_MS -> {
-                // Ahead -> slow down, behind -> speed up, by at most 5%.
-                val adjust = (error / 2_000f).coerceIn(-0.05f, 0.05f)
-                player.playbackParameters = PlaybackParameters(1f - adjust)
-            }
-            else -> player.playbackParameters = PlaybackParameters.DEFAULT
+        when (val c = corrector.correct(s, hub.clock.hubNow(hub.now()), player.currentPosition, duration)) {
+            is Correction.Seek -> { player.seekTo(c.positionMs); player.playbackParameters = PlaybackParameters.DEFAULT }
+            is Correction.Speed -> if (player.playbackParameters.speed != c.speed) player.playbackParameters = PlaybackParameters(c.speed)
+            Correction.None -> Unit
         }
     }
 
@@ -146,15 +134,16 @@ class PlaybackEngine(
                     source = source,
                     playing = if (isVideo) player.isPlaying else source != null,
                     positionMs = if (isVideo) player.currentPosition else 0,
-                    atHubMs = hub.clock.hubNow(),
+                    atHubMs = hub.clock.hubNow(hub.now()),
                     externalActivity = externalActivity,
                 )
             )
         )
     }
 
-    private companion object {
-        const val SEEK_THRESHOLD_MS = 750L
-        const val SPEED_THRESHOLD_MS = 25L
+    companion object {
+        fun youTubeEmbedUrl(videoId: String, loop: Boolean) =
+            "https://www.youtube.com/embed/$videoId?autoplay=1&controls=0&rel=0&playsinline=1" +
+                if (loop) "&loop=1&playlist=$videoId" else ""
     }
 }

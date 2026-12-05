@@ -21,6 +21,7 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
@@ -32,6 +33,9 @@ fun Application.hubModule(fleet: Fleet, mediaDir: File) {
         timeout = 30.seconds
     }
     install(PartialContent) // lets the TVs' players seek within media files
+    launch {
+        while (true) { delay(1_000); fleet.expireSilent() }
+    }
 
     routing {
         get("/health") { call.respondText("ok") }

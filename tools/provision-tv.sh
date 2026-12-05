@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Sets up one onn 4K Pro (or any Google TV) as an EVS display.
+#
+#   tools/provision-tv.sh <tv-ip | adb-serial> [options]
+#
+#   --name "Perimeter 1"   Name guests see when casting (and Bluetooth name)
+#   --apk <file>           Player APK (default: tv-player debug build)
+#   --hub ws://h:8080/ws   Hub address, if mDNS discovery isn't available
+#   --dry-run              Show what would change; change nothing
+#   --keep-wifi            Leave Wi-Fi on (default: off, boxes use Ethernet)
+#   --no-owner             Skip device-owner (kiosk) setup
+#
+# Before running: factory reset, choose "Set up basic TV" (no Google account), then
+# turn on Developer options -> USB debugging / Network debugging.
+# Safe to run again: every step checks the current state first.
+set -euo pipefail
+
+ADB="${ADB:-adb}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PKG=com.dakotaridge.evs.tv
+ADMIN="$PKG/.EvsDeviceAdmin"
+APK="$HERE/../tv-player/build/outputs/apk/debug/tv-player-debug.apk"
+NAME="" HUB="" DRY=0 KEEP_WIFI=0 OWNER=1
+
+TARGET="${1:-}"; [ -n "$TARGET" ] || { sed -n '2,15p' "$0"; exit 2; }; shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) NAME="$2"; shift 2 ;;
+    --apk) APK="$2"; shift 2 ;;
+    --hub) HUB="$2"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    --keep-wifi) KEEP_WIFI=1; shift ;;
+    --no-owner) OWNER=0; shift ;;
+    *) echo "unknown option $1" >&2; exit 2 ;;
+  esac
+done
+
+# An IP address means network adb; anything else is an adb serial (USB or emulator).
+if [[ "$TARGET" =~ ^[0-9.]+(:[0-9]+)?$ ]]; then
+  [[ "$TARGET" == *:* ]] || TARGET="$TARGET:5555"
+  "$ADB" connect "$TARGET" >/dev/null
+fi
+a() { "$ADB" -s "$TARGET" "$@"; }
+sh() { a shell "$@" | tr -d '\r'; }
+say() { printf '\n== %s\n' "$*"; }
+do_() { if [ "$DRY" = 1 ]; then echo "   would: $*"; else "$@"; fi; }
+
+a wait-for-device
+MODEL="$(sh getprop ro.product.model)"; SDK="$(sh getprop ro.build.version.sdk)"
+SERIAL="$(sh getprop ro.serialno)"
+echo "Device: $MODEL (Android API $SDK), serial $SERIAL"
+[[ "$MODEL" == *onn* ]] || echo "   note: not an onn box; continuing anyway"
+
+REPORT_DIR="$HERE/../provision-reports"; mkdir -p "$REPORT_DIR"
+REPORT="$REPORT_DIR/${SERIAL:-unknown}-$(date +%Y%m%d-%H%M%S).txt"
+sh pm list packages -f -u > "$REPORT.before" || true
+
+say "Install player"
+if [ -f "$APK" ]; then
+  do_ a install -r -g "$APK" >/dev/null && echo "   installed $(basename "$APK")"
+else
+  sh pm path "$PKG" >/dev/null 2>&1 || { echo "APK not found: $APK (build it with ./gradlew :tv-player:assembleDebug)"; exit 1; }
+  echo "   APK not found; keeping installed version"
+fi
+do_ a shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+do_ a shell cmd package compile -m speed -f "$PKG" >/dev/null && echo "   compiled ahead of time for fast start"
+
+say "Kiosk (device owner)"
+if [ "$OWNER" = 1 ]; then
+  if sh dpm list-owners 2>/dev/null | grep -q "$PKG"; then
+    echo "   already device owner"
+  elif [ "$DRY" = 1 ]; then
+    echo "   would: dpm set-device-owner $ADMIN"
+  elif ! a shell dpm set-device-owner "$ADMIN"; then
+    cat <<MSG
+   Could not make the player device owner. Usually this means a Google account is
+   signed in. Factory reset the box, choose "Set up basic TV", and run this again,
+   or re-run with --no-owner to skip kiosk mode.
+MSG
+    exit 1
+  fi
+fi
+
+say "Settings: always on, no screensaver, fast"
+put() { # namespace key value
+  local cur; cur="$(sh settings get "$1" "$2")"
+  if [ "$cur" != "$3" ]; then do_ a shell settings put "$1" "$2" "$3"; echo "   $1 $2: $cur -> $3"; fi
+}
+put global stay_on_while_plugged_in 7
+put system screen_off_timeout 2147483647
+put secure sleep_timeout -1
+put secure attentive_timeout -1
+put secure screensaver_enabled 0
+put secure screensaver_activate_on_sleep 0
+put secure screensaver_activate_on_dock 0
+put global window_animation_scale 0.0
+put global transition_animation_scale 0.0
+put global animator_duration_scale 0.5
+put global verifier_verify_adb_installs 0
+put global auto_time 1
+if [ -n "$NAME" ]; then
+  put global device_name "$NAME"
+  do_ a shell cmd bluetooth_manager set-name "$NAME" >/dev/null 2>&1 || true
+fi
+if [ "$KEEP_WIFI" = 0 ]; then
+  if [ "$(sh settings get global wifi_on)" != 0 ]; then do_ a shell cmd wifi set-wifi-enabled disabled >/dev/null; echo "   Wi-Fi off (Ethernet only)"; fi
+fi
+
+say "De-bloat"
+strip() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" | grep -v '^$'; }
+KEEP="$(strip "$HERE/debloat/keep.txt")"
+ENABLED="$(sh pm list packages -e | sed 's/^package://')"
+DISABLED_NOW="$(sh pm list packages -d | sed 's/^package://')"
+HOME_OK=0
+if sh cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -q "$PKG"; then HOME_OK=1; fi
+count=0
+for p in $(strip "$HERE/debloat/disable.txt"); do
+  if grep -qx "$p" <<<"$KEEP"; then echo "   skip $p (on keep list)"; continue; fi
+  grep -qx "$p" <<<"$DISABLED_NOW" && continue
+  grep -qx "$p" <<<"$ENABLED" || continue
+  # Never remove the stock home screen until the player is confirmed as home.
+  if [[ "$p" == *launcher* && "$HOME_OK" = 0 && "$DRY" = 0 ]]; then
+    echo "   keeping $p: player is not the home screen yet (re-run after a reboot)"; continue
+  fi
+  do_ a shell pm disable-user --user 0 "$p" >/dev/null && echo "   disabled $p" && count=$((count+1))
+done
+echo "   $count package(s) disabled this run"
+
+if [ -n "$HUB" ]; then
+  say "Hub address"
+  do_ a shell am start -n "$PKG/.MainActivity" --es hub "$HUB" >/dev/null && echo "   $HUB"
+fi
+
+say "Start player"
+do_ a shell am start -n "$PKG/.MainActivity" >/dev/null || true
+
+say "Verify"
+fail=0
+check() { if eval "$2"; then echo "   ok   $1"; else echo "   FAIL $1"; fail=1; fi; }
+if [ "$DRY" = 0 ]; then
+  sleep 3
+  check "player installed" "sh pm path $PKG | grep -q apk"
+  [ "$OWNER" = 1 ] && check "player is device owner" "sh dpm list-owners | grep -q $PKG"
+  [ "$OWNER" = 1 ] && check "player is the home screen" "sh cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -q $PKG"
+  check "Chromecast built-in present and enabled" "sh pm list packages -e | grep -q com.google.android.apps.mediashell"
+  check "screensaver off" "[ \"\$(sh settings get secure screensaver_enabled)\" = 0 ]"
+  check "player in front" "sh dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -q $PKG"
+fi
+
+{
+  echo "EVS provisioning report: $MODEL, API $SDK, serial $SERIAL, $(date)"
+  echo; echo "## Disabled packages"; sh pm list packages -d | sed 's/^package:/  /' | sort
+  echo; echo "## Still-enabled packages not on the keep list (review: candidates for disable.txt)"
+  for p in $(sh pm list packages -e | sed 's/^package://' | sort); do
+    grep -qx "$p" <<<"$KEEP" || echo "  $p"
+  done
+} > "$REPORT"
+echo; echo "Report: $REPORT"
+[ "$fail" = 0 ] && echo "Done." || { echo "Finished with failures (see above)."; exit 1; }

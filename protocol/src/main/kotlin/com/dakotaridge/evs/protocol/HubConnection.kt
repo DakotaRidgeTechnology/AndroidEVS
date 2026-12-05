@@ -25,7 +25,8 @@ class HubConnection(
     private val url: () -> String,
     private val hello: () -> Message,
     private val scope: CoroutineScope,
-    private val now: () -> Long = System::currentTimeMillis,
+    /** Local clock for sync. On Android pass SystemClock::elapsedRealtime (never jumps). */
+    val now: () -> Long = System::currentTimeMillis,
 ) {
     val clock = ClockSync()
 
@@ -52,7 +53,7 @@ class HubConnection(
                         val pinger = launch {
                             while (isActive) {
                                 send(Frame.Text(Message.ClockPing(now()).encode()))
-                                delay(if (clock.sampleCount < 8) 250 else 10_000)
+                                delay(ClockSync.pingIntervalMs(clock.sampleCount))
                             }
                         }
                         try {
@@ -66,7 +67,9 @@ class HubConnection(
                                 }
                             }
                         } finally {
+                            _connected.value = false
                             sender.cancel(); pinger.cancel()
+                            while (outbox.tryReceive().isSuccess) Unit // discard anything stale
                         }
                     }
                 } catch (e: Exception) {
@@ -79,10 +82,11 @@ class HubConnection(
         }
     }
 
-    /** Queue a message. It is dropped if the channel is full rather than blocking the UI. */
-    fun send(message: Message) {
-        outbox.trySend(message)
-    }
+    /**
+     * Send if connected. Returns false (and drops the message) when offline, so a command
+     * tapped during an outage never fires minutes later when the link returns.
+     */
+    fun send(message: Message): Boolean = _connected.value && outbox.trySend(message).isSuccess
 
     fun stop() {
         job?.cancel(); job = null

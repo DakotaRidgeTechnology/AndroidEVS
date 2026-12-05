@@ -1,0 +1,21 @@
+# Never disabled, even if listed in disable.txt or by --disable-unknown.
+com.dakotaridge.evs.tv                      # EVS Player
+com.google.android.gms                      # Play services (Cast, networking)
+com.google.android.gsf
+com.google.android.apps.mediashell          # Chromecast built-in: guests cast to this
+com.google.android.youtube.tv               # needed for guests casting from YouTube
+com.google.android.webview                  # renders YouTube embeds and web pages
+com.google.android.trichromelibrary
+com.android.tv.settings                     # Settings (5 x BACK in the player)
+com.google.android.tungsten.setupwraith     # setup wizard: disabling it can brick setup
+com.android.systemui
+com.android.shell
+com.android.bluetooth
+com.google.android.bluetooth                # the remote is Bluetooth
+com.google.android.leanback.ime             # on-screen keyboard
+com.android.packageinstaller
+com.google.android.packageinstaller
+com.google.android.permissioncontroller
+com.android.providers.settings
+com.android.providers.media
+com.android.providers.downloads

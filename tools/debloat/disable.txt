@@ -1,0 +1,39 @@
+# Packages disabled on every display box (pm disable-user: reversible, nothing is deleted).
+# Only packages actually installed are touched. Anything in keep.txt is never disabled.
+# Format: package  # why
+
+# --- Google TV home, ads and recommendations (the player is the home screen instead) ---
+com.google.android.apps.tv.launcherx        # Google TV home screen: ads, recommendations
+com.google.android.tvlauncher               # older Android TV home
+com.google.android.leanbacklauncher         # older Android TV home
+com.google.android.tvrecommendations        # recommendation rows
+com.google.android.leanbacklauncher.recommendations
+com.google.android.apps.tv.dreamx           # ambient mode / screensaver
+com.google.android.backdrop                 # ambient mode photos
+com.google.android.tvtutorials              # tips and tutorials pop-ups
+com.google.android.tv.remote.service        # phone-as-remote service
+
+# --- Assistant and voice search ---
+com.google.android.katniss                  # Google Assistant / voice search
+com.google.android.apps.tv.search           # search app
+
+# --- Store, games, Google's own media apps ---
+com.android.vending                         # Play Store: no app installs or auto-updates
+com.google.android.play.games
+com.google.android.videos                   # Google TV (movies & shows) app
+com.google.android.youtube.tvmusic          # YouTube Music
+com.google.android.youtube.tvkids           # YouTube Kids
+com.google.android.feedback
+
+# --- Preinstalled streaming apps (a guest casting from these apps will not work) ---
+com.netflix.ninja
+com.amazon.amazonvideo.livingroom
+com.disney.disneyplus
+com.hulu.livingroomplus
+com.wbd.stream
+com.hbo.hbonow
+com.peacocktv.peacockandroid
+tv.pluto.android
+com.spotify.tv.android
+com.apple.atve.androidtv.appletv
+com.google.android.marvin.talkback          # screen reader (no one navigates these screens)

@@ -48,6 +48,24 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("hub")?.let { app.hubLocator.setManual(it) }
     }
 
+    private var backPresses = 0
+    private var firstBackAt = 0L
+
+    /**
+     * BACK does nothing on a kiosk screen, except 5 presses within 3 s, which opens Android
+     * settings: the installer's way in once the player has replaced the home screen.
+     */
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - firstBackAt > 3_000) { firstBackAt = now; backPresses = 0 }
+        if (++backPresses >= 5) {
+            backPresses = 0
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
     // When something else takes the screen (most often a guest casting), tell the hub.
     override fun onStart() { super.onStart(); app.engine.externalActivity = null }
     override fun onStop() { super.onStop(); app.engine.externalActivity = "Another app is on screen (e.g. guest casting)" }
@@ -66,6 +84,10 @@ private fun TvScreen(app: EvsTvApp) {
                 Text(
                     if (connected) "Connected to hub. Waiting for content." else "Looking for the hub at ${app.hubLocator.url()}",
                     color = Color.Gray, fontSize = 20.sp,
+                )
+                Text(
+                    if (Kiosk.isDeviceOwner(app)) "Kiosk mode on" else "Kiosk mode off (run tools/provision-tv.sh)",
+                    color = Color.DarkGray, fontSize = 14.sp,
                 )
             }
         }

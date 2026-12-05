@@ -12,6 +12,16 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
 
+/**
+ * The hub's reference clock: wall time at start-up, then advanced by the monotonic
+ * clock, so OS time corrections never jump the time every TV is syncing to.
+ */
+object MonotonicClock {
+    private val epochAtStart = System.currentTimeMillis()
+    private val nanosAtStart = System.nanoTime()
+    fun now(): Long = epochAtStart + (System.nanoTime() - nanosAtStart) / 1_000_000
+}
+
 /** Something the hub can send messages to: a connected TV or controller. */
 fun interface Peer {
     fun send(message: Message)
@@ -26,11 +36,11 @@ data class Assignment(val name: String, val zone: Zone?)
  */
 class Fleet(
     private val assignmentsFile: File? = null,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = MonotonicClock::now,
     /** How far ahead a synced start is scheduled, so every TV can buffer first. */
     private val syncLeadMs: Long = 2_000,
 ) {
-    private class TvEntry(var status: TvStatus, var peer: Peer?)
+    private class TvEntry(var status: TvStatus, var peer: Peer?, var lastSeen: Long)
 
     private val tvs = LinkedHashMap<String, TvEntry>()
     private val controllers = LinkedHashSet<Peer>()
@@ -41,7 +51,7 @@ class Fleet(
         assignmentsFile?.takeIf { it.exists() }?.let { file ->
             assignments += EvsJson.decodeFromString(assignmentsSerializer, file.readText())
             for ((id, a) in assignments) {
-                tvs[id] = TvEntry(TvStatus(id, a.name, a.zone, online = false), null)
+                tvs[id] = TvEntry(TvStatus(id, a.name, a.zone, online = false), null, 0)
             }
         }
     }
@@ -63,7 +73,7 @@ class Fleet(
             online = true,
             model = hello.model,
         )
-        tvs[hello.deviceId] = TvEntry(status, peer)
+        tvs[hello.deviceId] = TvEntry(status, peer, now())
         broadcastFleet()
     }
 
@@ -79,8 +89,24 @@ class Fleet(
     @Synchronized
     fun statusReport(tvId: String, playback: PlaybackState) {
         val entry = tvs[tvId] ?: return
-        entry.status = entry.status.copy(playback = playback)
+        entry.lastSeen = now()
+        entry.status = entry.status.copy(playback = playback, online = entry.peer != null)
         broadcastFleet()
+    }
+
+    /**
+     * TVs report every second. One silent for [maxSilenceMs] is shown offline right away,
+     * instead of when its dead connection finally times out (up to ~45 s).
+     */
+    @Synchronized
+    fun expireSilent(maxSilenceMs: Long = 5_000) {
+        var changed = false
+        for (e in tvs.values) {
+            if (e.status.online && now() - e.lastSeen > maxSilenceMs) {
+                e.status = e.status.copy(online = false); changed = true
+            }
+        }
+        if (changed) broadcastFleet()
     }
 
     @Synchronized

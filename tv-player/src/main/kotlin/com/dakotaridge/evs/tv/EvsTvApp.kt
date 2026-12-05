@@ -3,6 +3,7 @@ package com.dakotaridge.evs.tv
 import android.annotation.SuppressLint
 import android.app.Application
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.media3.exoplayer.ExoPlayer
 import com.dakotaridge.evs.protocol.HubConnection
@@ -19,10 +20,13 @@ class EvsTvApp : Application() {
     lateinit var hub: HubConnection
     lateinit var engine: PlaybackEngine
     lateinit var player: ExoPlayer
+    var kioskStatus: List<String> = emptyList()
+        private set
 
     @SuppressLint("HardwareIds") // a stable per-device id is exactly what we want here
     override fun onCreate() {
         super.onCreate()
+        kioskStatus = Kiosk.apply(this)
         val scope = MainScope()
         val deviceId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
@@ -32,6 +36,7 @@ class EvsTvApp : Application() {
             url = hubLocator::url,
             hello = { Message.TvConnect(TvHello(deviceId, "${Build.MANUFACTURER} ${Build.MODEL}", version)) },
             scope = scope,
+            now = SystemClock::elapsedRealtime,
         )
         player = ExoPlayer.Builder(this).build()
         engine = PlaybackEngine(player, hub, hubLocator, scope)

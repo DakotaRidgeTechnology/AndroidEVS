@@ -10,16 +10,14 @@ import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvStatus
 import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.fleetView
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class ControllerViewModel(app: Application) : AndroidViewModel(app) {
@@ -34,10 +32,7 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app) {
 
     val connected: StateFlow<Boolean> = hub.connected
 
-    val fleet: StateFlow<List<TvStatus>> = hub.incoming
-        .filterIsInstance<Message.Fleet>()
-        .map { it.tvs }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val fleet: StateFlow<List<TvStatus>> = hub.fleetView(viewModelScope)
 
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val errors: SharedFlow<String> = _errors

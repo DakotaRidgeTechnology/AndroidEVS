@@ -29,15 +29,40 @@ EVS_MEDIA_DIR=/srv/evs/media EVS_DATA_DIR=/srv/evs/data hub-server/build/install
 
 ## Set up a TV (onn 4K Pro)
 
-1. Settings → System → About → click *Android TV OS build* 7 times; then enable
-   *USB debugging* / *Network debugging* in Developer options.
-2. From a computer on the same network:
+Each box takes about five minutes.
+
+1. **Factory reset** the box (Settings → System → About → Reset), and on the setup
+   screen choose **Set up basic TV**. Don't sign in to a Google account: with no account
+   the Play Store can't install or update anything, and the player can take over as
+   device owner (kiosk mode).
+2. Turn on developer access: Settings → System → About → click *Android TV OS build*
+   7 times, then Settings → System → Developer options → **USB debugging** on. Note the
+   box's IP address (Settings → Network & Internet).
+3. From a computer on the same network, in this repo:
    ```bash
-   adb connect <tv-ip>:5555
-   adb install -r tv-player/build/outputs/apk/debug/tv-player-debug.apk
-   adb shell appops set com.dakotaridge.evs.tv SYSTEM_ALERT_WINDOW allow   # start on boot
-   adb shell am start -n com.dakotaridge.evs.tv/.MainActivity               # first launch
+   ./gradlew :tv-player:assembleDebug
+   tools/provision-tv.sh 192.168.1.51 --name "Perimeter 1"
    ```
-3. If the hub isn't found automatically, give its address:
-   `adb shell am start -n com.dakotaridge.evs.tv/.MainActivity --es hub ws://<hub-ip>:8080/ws`
-4. On the tablet, long-press the new TV's card → *Assign to Perimeter* (or another zone).
+   Accept the "Allow USB debugging?" prompt on the TV the first time. The script:
+   * installs the player and compiles it ahead of time for fast start;
+   * makes the player **device owner**: it becomes the home screen (no Google TV
+     launcher, no ads), system updates only install 02:00–04:00, the screen never
+     sleeps and there is no lock screen;
+   * turns off the screensaver/ambient mode, sleep timers, most animations, and Wi-Fi
+     (Ethernet only); sets the name guests see when casting;
+   * **de-bloats**: disables everything in `tools/debloat/disable.txt` (Google TV home,
+     recommendations, Assistant, Play Store, preinstalled streaming apps…) and never
+     touches `tools/debloat/keep.txt` (Chromecast built-in, Play services, WebView,
+     YouTube for guest casting, Settings…). Nothing is deleted;
+   * verifies the result and writes a report to `provision-reports/`, listing anything
+     still enabled that isn't on the keep list. Send the first box's report back so
+     the lists can be tuned for the onn firmware.
+4. Re-run the script after the first reboot: the stock home screen is only disabled
+   once the player is confirmed as home. Running it again is always safe.
+5. On the tablet, long-press the new TV → *Assign to Perimeter* (or another zone).
+
+`--dry-run` shows what would change without changing anything.
+
+**Getting into settings later:** press BACK 5 times within 3 seconds on the player.
+**Undo everything:** `tools/restore-tv.sh <ip>` re-enables the apps, brings back the
+Google TV home screen and releases kiosk mode.
