@@ -183,14 +183,15 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
         guest?.let { g ->
             val host = g.host
             val code = g.code
-            if (code != null && host != null) {
+            if (code != null && (host != null || g.airplay != null)) {
                 Column(
                     horizontalAlignment = Alignment.End,
                     modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
                         .background(Color(0xB3000000), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(16.dp),
                 ) {
                     Text("Share to this screen", color = Color(0xFF94A3B8), fontSize = 18.sp)
-                    Text(host, color = Color.White, fontSize = 26.sp)
+                    host?.let { Text(it, color = Color.White, fontSize = 26.sp) }
+                    g.airplay?.let { Text("or AirPlay \u201c$it\u201d", color = Color(0xFFCBD5E1), fontSize = 20.sp) }
                     Text("Code  $code", color = Color.White, fontSize = 34.sp)
                 }
             }

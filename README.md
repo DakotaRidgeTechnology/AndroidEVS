@@ -68,7 +68,13 @@ screen, picks a zone or one screen, and shares a **video or photo** from their p
 laptop (synced across the zone) or a **link** (YouTube, a video URL, a web page). From a laptop they can also **share their screen** (Chrome, Edge, Firefox,
 Safari): it shows on the chosen screens about half a second behind, until they stop
 sharing or close the tab. Everything else stays on until they press *Stop* (or someone
-sends something else). AirPlay is next.
+sends something else).
+
+**AirPlay:** iPhones, iPads and Macs see one AirPlay receiver per zone open to guests
+(*Screen Mirroring* → "Perimeter", "Conference room") and are asked for the same code.
+The mirrored screen shows on that zone's screens until the guest stops mirroring. No
+sound on the screens yet. It needs the relay too, and on a separate guest Wi-Fi an mDNS
+reflector and one more firewall rule (NETWORK.md, *AirPlay*).
 
 Screen sharing uses a relay on the hub (mediamtx, installed by `install-hub.sh` as
 `evs-relay.service`) and needs one more firewall rule: guest Wi-Fi → hub, **UDP and TCP

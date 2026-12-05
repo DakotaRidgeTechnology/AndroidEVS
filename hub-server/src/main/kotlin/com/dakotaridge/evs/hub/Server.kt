@@ -47,19 +47,38 @@ fun Application.hubModule(
     publicHost: String? = null,
     guests: GuestAccess = GuestAccess(),
     relay: Relay? = null,
+    airplay: AirPlay? = null,
 ) {
     fleet.standby = standby.current
     guestPort?.let { guestPortGuard(it) }
     // The screens show the guest page and code only when guests can reach the page.
     val shownHost = publicHost?.takeIf { guestPort != null }
-    guests.onCodeChanged = { fleet.setGuestAccess(shownHost, it) }
-    fleet.setGuestAccess(shownHost, guests.code)
+    // AirPlay needs the relay too; whether the relay is up is checked as it goes.
+    val airplayOn = airplay?.available == true && relay != null
+    guests.onCodeChanged = { fleet.setGuestAccess(shownHost, it, airplayOn) }
+    fleet.setGuestAccess(shownHost, guests.code, airplayOn)
     launch {
         while (true) {
             guests.tick()
             GuestUploads.cleanUp(File(mediaDir, "guest"))
             delay(60_000)
         }
+    }
+    // AirPlay receivers follow the zones open to guests and the code; a phone that starts
+    // mirroring takes its zone's screens.
+    if (airplayOn) {
+        val shows = AirPlayShows(fleet, relay!!::isLive)
+        launch {
+            while (true) {
+                runCatching {
+                    val wanted = airplay!!.specs(fleet.guestZones().map { (z, _) -> z.id to z.name }, guests.code)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { airplay.apply(wanted) }
+                    shows.check(airplay.active())
+                }.onFailure { this@hubModule.environment.log.warn("AirPlay: {}", it.message) }
+                delay(2_000)
+            }
+        }
+        monitor.subscribe(io.ktor.server.application.ApplicationStopped) { airplay!!.stopAll() }
     }
     // A guest who stops sharing their screen (or closes the tab) frees the screens.
     if (relay != null) launch {

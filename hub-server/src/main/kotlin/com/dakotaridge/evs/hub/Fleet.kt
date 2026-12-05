@@ -70,10 +70,12 @@ class Fleet(
     /** Guest page address and current code, shown on screens in zones guests may share to. */
     private var guestHost: String? = null
     private var guestCode: String? = null
+    private var airplayOn = false
 
+    /** [host]: the guest page (null: off); [airplay]: zones open to guests have AirPlay receivers. */
     @Synchronized
-    fun setGuestAccess(host: String?, code: String?) {
-        guestHost = host; guestCode = code
+    fun setGuestAccess(host: String?, code: String?, airplay: Boolean = airplayOn) {
+        guestHost = host; guestCode = code; airplayOn = airplay
         updateTvs()
     }
 
@@ -354,7 +356,8 @@ class Fleet(
             val zone = e.status.zone?.let { findZone(it) }
             val p = Message.Placement(e.status.name, zone?.name)
             if (p != e.placementSent) { peer.send(p); e.placementSent = p }
-            val g = Message.GuestInfo(guestHost, guestCode?.takeIf { guestHost != null && zone?.guestsAllowed == true })
+            val open = zone?.guestsAllowed == true && (guestHost != null || airplayOn)
+            val g = Message.GuestInfo(guestHost, guestCode?.takeIf { open }, zone?.name?.takeIf { open && airplayOn })
             if (g != e.guestInfoSent) { peer.send(g); e.guestInfoSent = g }
         }
     }

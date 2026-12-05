@@ -98,7 +98,7 @@ sealed interface Message {
      * standby screen. Null [code]: guests can't share here. Sent on connect and on change.
      */
     @Serializable @SerialName("guest_info")
-    data class GuestInfo(val host: String?, val code: String?) : Message
+    data class GuestInfo(val host: String?, val code: String?, val airplay: String? = null) : Message
 
     /** Wake (TV on, input switched to the box) or sleep (TV standby). */
     @Serializable @SerialName("power")

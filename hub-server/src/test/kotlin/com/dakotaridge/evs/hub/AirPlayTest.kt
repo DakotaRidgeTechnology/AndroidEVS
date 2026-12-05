@@ -1,0 +1,95 @@
+package com.dakotaridge.evs.hub
+
+import com.dakotaridge.evs.protocol.MediaSource
+import com.dakotaridge.evs.protocol.Message
+import com.dakotaridge.evs.protocol.PlaybackState
+import com.dakotaridge.evs.protocol.TvHello
+import com.dakotaridge.evs.protocol.Zones
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class AirPlayTest {
+    @Test
+    fun oneReceiverPerGuestZoneWithTheScreenCode() {
+        val a = AirPlay()
+        val specs = a.specs(listOf("perimeter" to "Perimeter", "conference_room" to "Conference room"), "4821")
+        assertEquals(listOf(7000, 7010), specs.map { it.port })
+        val cmd = a.command(specs[1])
+        assertEquals("Conference room", cmd[cmd.indexOf("-n") + 1])
+        assertEquals("4821", cmd[cmd.indexOf("-pin") + 1])
+        assertEquals(AirPlay.macFor("conference_room"), cmd[cmd.indexOf("-m") + 1])
+        assertTrue(Regex("02(:[0-9a-f]{2}){5}").matches(AirPlay.macFor("x")))
+        val sink = cmd[cmd.indexOf("-vs") + 1]
+        assertTrue("rtsp://127.0.0.1:8554/airplay-conference_room" in sink, sink)
+        assertTrue(sink.endsWith("fakesink"), "UxPlay appends sync= to the last element")
+    }
+
+    @Test
+    fun receiversRestartWhenTheCodeChangesAndStopWhenAZoneCloses() {
+        val dir = Files.createTempDirectory("ap").toFile()
+        val log = File(dir, "started")
+        val fake = File(dir, "uxplay").apply {
+            writeText("#!/bin/sh\necho \"$2 $5\" >> '${log.path}'\nexec sleep 60\n"); setExecutable(true)
+        }
+        val a = AirPlay(binary = fake.path)
+        try {
+            a.apply(a.specs(listOf("perimeter" to "Perimeter", "conference_room" to "Conference room"), "1111"))
+            a.apply(a.specs(listOf("perimeter" to "Perimeter", "conference_room" to "Conference room"), "1111")) // no change
+            a.apply(a.specs(listOf("perimeter" to "Perimeter"), "2222"))
+            Thread.sleep(500)
+            assertEquals(listOf("Perimeter 1111", "Conference room 1111", "Perimeter 2222"), log.readLines())
+            assertEquals(listOf("perimeter"), a.active().map { it.zoneId })
+        } finally {
+            a.stopAll()
+        }
+        assertTrue(a.active().isEmpty())
+    }
+
+    private class Tv : Peer {
+        val got = mutableListOf<Message>()
+        override fun send(message: Message) { got += message }
+    }
+
+    @Test
+    fun mirroringTakesTheZoneAndGivesItBack() = runBlocking {
+        val fleet = Fleet()
+        val tv = Tv()
+        fleet.tvConnected(TvHello("p1", "onn", "1"), tv)
+        fleet.handleControl(Message.AssignTv("p1", "Perimeter 1", Zones.PERIMETER))
+        var live = false
+        val shows = AirPlayShows(fleet, { live })
+        val spec = AirPlay().specs(listOf("perimeter" to "Perimeter"), "1234")
+
+        shows.check(spec, now = 0)
+        assertTrue(tv.got.none { it is Message.Play })
+        live = true
+        shows.check(spec, now = 1_000)
+        val src = assertIs<MediaSource.LiveStream>(tv.got.filterIsInstance<Message.Play>().single().source)
+        assertEquals("airplay-perimeter", src.path)
+        fleet.statusReport("p1", PlaybackState(src, playing = true))
+
+        live = false
+        shows.check(spec, now = 2_000)
+        shows.check(spec, now = 4_000)                     // brief drop: still on
+        assertTrue(tv.got.last() !is Message.StopPlayback)
+        shows.check(spec, now = 6_500)
+        assertIs<Message.StopPlayback>(tv.got.last())
+    }
+
+    @Test
+    fun screensSayAirPlayOnlyWhereGuestsMayShare() {
+        val fleet = Fleet()
+        val p = Tv(); val d = Tv()
+        fleet.tvConnected(TvHello("p1", "onn", "1"), p); fleet.tvConnected(TvHello("d1", "onn", "1"), d)
+        fleet.handleControl(Message.AssignTv("p1", "Perimeter 1", Zones.PERIMETER))
+        fleet.handleControl(Message.AssignTv("d1", "Desk", Zones.FRONT_DESK))
+        fleet.setGuestAccess(null, "5555", airplay = true)
+        assertEquals(Message.GuestInfo(null, "5555", "Perimeter"), p.got.filterIsInstance<Message.GuestInfo>().last())
+        assertEquals(Message.GuestInfo(null, null, null), d.got.filterIsInstance<Message.GuestInfo>().last())
+    }
+}

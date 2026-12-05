@@ -68,7 +68,10 @@ fun main() {
             whip = System.getenv("EVS_RELAY_WHIP") ?: "http://127.0.0.1:8889",
             playPort = System.getenv("EVS_RELAY_PORT")?.toIntOrNull() ?: 8889,
         )
-        hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost, relay = relay)
+        // AirPlay receivers (UxPlay) per zone open to guests; EVS_AIRPLAY=off to leave them out.
+        val airplay = if (System.getenv("EVS_AIRPLAY") == "off" || relay == null) null
+            else AirPlay(binary = System.getenv("EVS_UXPLAY") ?: "uxplay", basePort = System.getenv("EVS_AIRPLAY_PORT")?.toIntOrNull() ?: 7000)
+        hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost, relay = relay, airplay = airplay)
     }.start(wait = true)
 }
 

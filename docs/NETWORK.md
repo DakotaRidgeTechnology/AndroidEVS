@@ -35,6 +35,7 @@ In this order, on the router or firewall that joins the networks:
 |---|---|---|---|---|
 | 1 | Guest | Hub (`10.20.0.10`) | TCP 443 | Allow |
 | 1b | Guest | Hub | UDP 8189, TCP 8189 | Allow (screen sharing: the video itself) |
+| 1c | Guest | Hub | TCP and UDP 7000–7099 | Allow (AirPlay; also needs the mDNS reflector below) |
 | 2 | Guest | Screens network | any | Block |
 | 3 | Office | Hub | TCP 8080 | Allow (optional) |
 | 4 | Office | Screens network | any | Block |
@@ -114,6 +115,19 @@ This is a one-time setup and nothing moves:
 
 Let's Encrypt follows the CNAME, so the challenge TXT record is written in Cloudflare and
 renewals stay automatic. The certificate is still for `connect.example.com`.
+
+## AirPlay from guests' iPhones, iPads and Macs
+
+The hub runs an AirPlay receiver for each zone open to guests, named after the zone
+("Perimeter", "Conference room"); the phone asks for the code shown on the screens. For a
+phone on the guest Wi-Fi to see them in *Screen Mirroring*:
+
+* turn on the router's **mDNS reflector** ("mDNS" / "Bonjour gateway"; pfSense/OPNsense:
+  Avahi) between the guest and screens networks, and
+* allow **Guest → hub, TCP and UDP 7000–7099** (rule 1c). Zone *n* in the zone list uses
+  ports 7000+10*n* to 7002+10*n*.
+
+On one network (as while testing) neither is needed.
 
 ## Guest casting with Chromecast
 
