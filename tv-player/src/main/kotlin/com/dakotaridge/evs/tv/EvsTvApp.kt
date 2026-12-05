@@ -46,6 +46,7 @@ class EvsTvApp : Application() {
             name?.let { putString("name", it) }
             zone?.let { putString("zone", it) }
         }.commit()
+        if (placement.value == null && name != null) placement.value = Message.Placement(name, zone)
         hub.reconnect()
     }
     /** This TV's name and zone as the hub knows them, kept so they show before it connects. */
@@ -72,7 +73,10 @@ class EvsTvApp : Application() {
             }
         }
         standby.value = standbyCache.current()
-        setup.getString("shown_name", null)?.let { placement.value = Message.Placement(it, setup.getString("shown_zone", null)) }
+        // Until the hub says otherwise: the last name it gave, else the one given at provisioning.
+        (setup.getString("shown_name", null)?.let { Message.Placement(it, setup.getString("shown_zone", null)) }
+            ?: setup.getString("name", null)?.let { Message.Placement(it, setup.getString("zone", null)) })
+            ?.let { placement.value = it }
         hub = HubConnection(
             client = http,
             url = hubLocator::url,
