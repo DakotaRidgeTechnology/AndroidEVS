@@ -1,0 +1,76 @@
+package com.dakotaridge.evs.hub
+
+import com.dakotaridge.evs.protocol.MediaSource
+import com.dakotaridge.evs.protocol.Message
+import com.dakotaridge.evs.protocol.Target
+import com.dakotaridge.evs.protocol.TvHello
+import com.dakotaridge.evs.protocol.Zone
+import com.dakotaridge.evs.protocol.decodeMessage
+import com.dakotaridge.evs.protocol.encode
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.testing.testApplication
+import io.ktor.websocket.Frame
+import io.ktor.websocket.readText
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class ServerTest {
+    private suspend fun DefaultClientWebSocketSession.say(m: Message) = send(Frame.Text(m.encode()))
+    private suspend fun DefaultClientWebSocketSession.next(): Message =
+        decodeMessage((incoming.receive() as Frame.Text).readText())
+
+    @Test
+    fun tabletSendsToPerimeterAndTvReceivesPlay() = testApplication {
+        val media = Files.createTempDirectory("media").toFile()
+        media.resolve("reel.mp4").writeBytes(ByteArray(1000) { it.toByte() })
+        val fleet = Fleet()
+        application { hubModule(fleet, media) }
+        val client = createClient { install(WebSockets) }
+
+        coroutineScope {
+        val tvGotPlay = CompletableDeferred<Message.Play>()
+        val tvReady = CompletableDeferred<Unit>()
+        val tvJob = launch {
+            client.webSocket("/ws") {
+                say(Message.TvConnect(TvHello("tv1", "onn 4K Pro", "1")))
+                say(Message.ClockPing(42))
+                assertIs<Message.ClockPong>(next()).also { assertEquals(42, it.clientSentMs) }
+                tvReady.complete(Unit)
+                tvGotPlay.complete(assertIs<Message.Play>(next()))
+            }
+        }
+        withTimeout(10_000) { tvReady.await() }
+
+        client.webSocket("/ws") {
+            say(Message.ControllerConnect("tablet"))
+            assertEquals(1, assertIs<Message.Fleet>(next()).tvs.size)
+            say(Message.AssignTv("tv1", "Perimeter 1", Zone.PERIMETER))
+            assertEquals(Zone.PERIMETER, assertIs<Message.Fleet>(next()).tvs.single().zone)
+            say(Message.SendContent(Target.InZone(Zone.PERIMETER), MediaSource.HubFile("reel.mp4")))
+        }
+
+        val play = withTimeout(10_000) { tvGotPlay.await() }
+        assertEquals(MediaSource.HubFile("reel.mp4"), play.source)
+        assertTrue(play.startAtHubMs > System.currentTimeMillis())
+        tvJob.join()
+        }
+
+        // Media is served with range support so players can seek.
+        val ranged = client.get("/media/reel.mp4") { header("Range", "bytes=10-19") }
+        assertEquals(HttpStatusCode.PartialContent, ranged.status)
+        assertTrue("\"tvId\":\"tv1\"" in client.get("/api/fleet").bodyAsText())
+    }
+}

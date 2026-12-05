@@ -1,0 +1,102 @@
+# AndroidEVS — plan
+
+Nine onn 4K Pro Google TV boxes (wired Ethernet), controlled from one Android tablet,
+giving an "enterprise" video-sharing experience without enterprise hardware.
+
+| Zone | TVs | Default behaviour |
+|---|---|---|
+| Perimeter | 7 | Synced loop of the client's content on a schedule (the showcase) |
+| Front desk | 1 | Welcome / branding loop; tablet can take it over |
+| Conference room | 1 | On demand from the tablet; guests cast here |
+
+## Core decision: our own player app, not Chromecast
+
+Google Cast cannot sync video across devices (cast groups sync audio only), and Android
+will not let one app capture another app's screen without on-TV consent each time.
+So every TV runs **EVS Player**, which only plays what the hub tells it. That makes
+frame-level sync and an accurate dashboard possible. Built-in Chromecast stays available
+for guests.
+
+## Architecture
+
+```
+Tablet (EVS Control) ──WebSocket──► Hub (always-on box) ◄──WebSocket── 9 × EVS Player
+                                    • media library (/media, range requests)
+                                    • fleet, zones, assignments
+                                    • hub clock for sync
+                                    • schedules, guest share portal (planned)
+```
+
+* Hub advertises itself over mDNS as `_evshub._tcp`; apps find it with no setup.
+  Fallback: set the address by hand (see README).
+* Tablet only issues commands. The show keeps running with the tablet off.
+
+## Sync design
+
+1. Each TV estimates `hub clock − local clock` NTP-style (`ClockSync`).
+2. For synced content the hub picks `startAtHubMs = now + 2 s` and sends the same
+   instant to every target TV; each preloads, seeks, and starts on that instant.
+3. Once a second each TV compares its position with the schedule: drift over 25 ms is
+   corrected by changing speed by up to 5%; over 750 ms by seeking. Loops are handled
+   modulo the video length.
+
+Expected accuracy on wired Ethernet: within a few frames for hub files and direct video
+URLs. YouTube (embedded player) is best-effort only; web pages are not time-based.
+
+## Content sources
+
+| Source | How it plays | Synced across TVs |
+|---|---|---|
+| Client video files | Hub library → ExoPlayer, cached on each TV (planned) | Yes, frame-level |
+| Direct video URLs (MP4/HLS/DASH) | ExoPlayer | Yes |
+| YouTube | Official embedded player in a WebView (stays within YouTube's terms; ads can't be removed) | Approximate |
+| Web pages | Full-screen WebView | n/a |
+
+## Guest sharing
+
+* **Single TV:** the box's built-in Chromecast. When something else takes the screen the
+  player tells the hub, and the dashboard shows "Another app is on screen".
+* **"Perimeter" (all 7):** cannot appear in the phone's Cast menu (Cast devices need
+  Google-issued certificates). Instead, a **guest share page** on the hub, reached by
+  QR code:
+  * laptop screen/tab share → WebRTC to the hub → relayed to all 7 TVs (LiveKit, self-hosted);
+    ~0.3–0.5 s behind the laptop, TVs within a fraction of a second of each other;
+  * upload a video/photo → hub library → synced playback;
+  * paste/share a YouTube or web link (installable as a PWA share target on Android).
+  * Tablet can require approval, set time limits, and take the Perimeter back in one tap.
+* Browser screen sharing needs HTTPS: plan on `share.<clientdomain>` pointing at the hub
+  with a Let's Encrypt certificate via DNS challenge (needs DNS access).
+* If guests use a separate Wi-Fi, the router must forward mDNS between networks for
+  Chromecast discovery.
+
+## Modules
+
+| Module | What |
+|---|---|
+| `:protocol` | Messages, `ClockSync`, `HubConnection` (reconnecting client), `ContentParser`. Kotlin/JVM, used by everything. |
+| `:hub-server` | Ktor server: `/ws`, `/media`, `/api/fleet`, mDNS advert, TV zone assignments in `data/tv-assignments.json`. |
+| `:tv-player` | Android TV app: boot start, hub discovery, synced ExoPlayer, WebView for YouTube/web, status reports. |
+| `:controller-tablet` | Tablet app: TVs grouped by zone, send to zone/selected TVs, move/copy, stop, assign zones, Android share target. |
+
+## Phases
+
+| # | Phase | Status |
+|---|---|---|
+| 0 | Hardware spike on 1–2 onn Pro boxes: boot start, staying in front, 4K playback, measure sync drift | **Next — needs the hardware** |
+| 1 | Hub + player basics: discovery, play on command, status | Scaffolded |
+| 2 | Tablet dashboard: zones, send, move, stop, assign | Scaffolded |
+| 3 | Sync engine | First version in place; tune on hardware |
+| 4 | Live thumbnails on the dashboard (player captures its own video surface) | Planned |
+| 5 | Scenes and schedules ("Client visit", "Normal day"), playlists, per-TV caching | Planned |
+| 6 | Guest share portal + WebRTC relay to Perimeter | Planned |
+| 7 | Hardening: device-owner kiosk mode, watchdog, return-to-player after casts, fleet install script, auth on the hub | Planned |
+
+## Risks to settle in phase 0
+
+* **Staying in front.** Google TV makes replacing the home screen hard. Best option:
+  provision each box as *device owner* via adb on a fresh reset (enables lock-task
+  mode and returning to the player after a guest cast). Must be proven on the onn Pro.
+* **Background start after boot** needs `SYSTEM_ALERT_WINDOW` granted by adb (see README).
+* **Hub security.** The hub currently trusts everyone on the LAN. Before guest sharing
+  ships, add a pairing token for the tablet and TVs, and keep the TVs on a network
+  guests can't reach directly.
