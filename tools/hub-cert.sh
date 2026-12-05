@@ -53,6 +53,11 @@ PROVIDER="${EVS_DNS_PROVIDER:?set EVS_DNS_PROVIDER in $CONF_DIR/dns.env}"
 CERT="${EVS_TLS_CERT:-$CONF_DIR/tls/cert.pem}"
 KEY="${EVS_TLS_KEY:-$CONF_DIR/tls/key.pem}"
 command -v "$LEGO" >/dev/null || { echo "lego is not installed: run tools/install-hub.sh again" >&2; exit 1; }
+lego_version="$("$LEGO" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+if [ -n "$lego_version" ] && [ "${lego_version%%.*}" != 4 ]; then
+  echo "lego $lego_version is installed; this script needs lego 4. Run: sudo tools/install-hub.sh" >&2
+  exit 1
+fi
 
 server="${EVS_ACME_SERVER:-}"
 if [ -n "$staging" ]; then
