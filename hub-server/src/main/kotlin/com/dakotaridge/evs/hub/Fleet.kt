@@ -111,8 +111,9 @@ class Fleet(
         var a = assignments[hello.deviceId]
         val suggested = hello.suggestedName?.trim()?.ifEmpty { null }
         if (a == null && suggested != null) {
-            // Name and zone given when the box was provisioned: a new display sets itself up.
-            val zone = hello.suggestedZone?.let(::findZone)?.id
+            // Name and zone given when the box was provisioned: a new display sets itself up,
+            // creating its zone if there isn't one by that name yet.
+            val zone = hello.suggestedZone?.trim()?.ifEmpty { null }?.let { findZone(it) ?: addZone(it) }?.id
             a = Assignment(suggested, zone, endOf(zone))
             assignments[hello.deviceId] = a
             saveAssignments()
@@ -274,6 +275,16 @@ class Fleet(
 
     /** A zone by id or (case-insensitive) name. */
     @Synchronized
+    /** A new zone at the end, named as given ("break_room" becomes "Break room"). */
+    private fun addZone(given: String): ZoneInfo {
+        val name = if (' ' !in given && '_' in given) given.replace('_', ' ').replaceFirstChar { it.uppercase() } else given
+        val zone = ZoneInfo(Zones.newId(name, zones.map { it.id }), name)
+        zones = zones + zone
+        zonesFile?.let { writeAtomically(it, EvsJson.encodeToString(ListSerializer(ZoneInfo.serializer()), zones)) }
+        controllers.forEach { it.send(Message.Zones(zones)) }
+        return zone
+    }
+
     fun findZone(idOrName: String): ZoneInfo? =
         zones.firstOrNull { it.id == idOrName } ?: zones.firstOrNull { it.name.equals(idOrName.trim(), ignoreCase = true) }
 

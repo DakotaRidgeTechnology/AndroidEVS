@@ -219,7 +219,9 @@ Each box takes about five minutes.
    once the player is confirmed as home. Running it again is always safe.
 6. On the tablet, tap **Edit layout**, tap the new TV (under *Unassigned*), name it and
    pick its zone. Or give both when provisioning and skip this step:
-   `tools/provision-tv.sh 192.168.1.58 --name "Perimeter 8" --zone perimeter`
+   `tools/provision-tv.sh 192.168.1.58 --name "Perimeter 8" --zone Perimeter`.
+   The zones to start with are Perimeter, Front desk and Conference room. A zone named
+   that doesn't exist yet (`--zone "Break room"`) is created and appears on the tablet.
 
 Before the first box: `tools/hw-check.sh <ip>` prints, without changing anything, what
 the box is, which video codecs it decodes in hardware, what it sees of the TV over

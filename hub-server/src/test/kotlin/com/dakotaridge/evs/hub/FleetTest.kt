@@ -221,6 +221,29 @@ class FleetTest {
     }
 
     @Test
+    fun provisioningIntoANewZoneCreatesIt() {
+        val f = fleet()
+        installed(f)
+        val tablet = Inbox()
+        f.controllerConnected(tablet)
+        f.tvConnected(TvHello("box11", "onn 4K Pro", "1", suggestedName = "Coffee bar", suggestedZone = "Break room"), Inbox())
+        val zone = f.zones.last()
+        assertEquals("Break room", zone.name); assertEquals("break_room", zone.id)
+        assertEquals("break_room", f.snapshot().single { it.tvId == "box11" }.zone)
+        assertEquals(Message.Zones(f.zones), tablet.got.filterIsInstance<Message.Zones>().last(), "tablet told")
+
+        // A second box naming the same zone (by id, or a different case) joins it.
+        f.tvConnected(TvHello("box12", "onn 4K Pro", "1", suggestedName = "Kitchen", suggestedZone = "break_room"), Inbox())
+        f.tvConnected(TvHello("box13", "onn 4K Pro", "1", suggestedName = "Fridge", suggestedZone = "BREAK ROOM"), Inbox())
+        assertEquals(1, f.zones.count { it.name == "Break room" })
+        assertEquals(listOf("Coffee bar", "Kitchen", "Fridge"), f.names("break_room"))
+
+        // An id-style name gets a readable name.
+        f.tvConnected(TvHello("box14", "onn 4K Pro", "1", suggestedName = "Lobby", suggestedZone = "west_wing"), Inbox())
+        assertEquals("West wing", f.zones.last().name)
+    }
+
+    @Test
     fun identifyShowsNameOnThatTv() {
         val f = fleet()
         val tvs = installed(f)

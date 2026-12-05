@@ -4,8 +4,8 @@
 #   tools/provision-tv.sh <tv-ip | adb-serial> [options]
 #
 #   --name "Perimeter 1"   Name on the tablet, and the name guests see when casting
-#   --zone perimeter       Zone to join (id or name, e.g. "Front desk"); new zones are
-#                          made on the tablet first. Without it the TV shows as Unassigned
+#   --zone "Front desk"    Zone to join, by name or id. A zone that doesn't exist yet is
+#                          created. Without it the TV shows as Unassigned
 #   --apk <file>           Player APK (default: a local build, else the latest release,
 #                          downloaded with gh into dist/)
 #   --hub ws://h:8080/ws   Hub address, if mDNS discovery isn't available
