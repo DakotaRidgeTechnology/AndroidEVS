@@ -39,6 +39,8 @@ data class ControlUiState(
     val appBuild: Long = 0,
     /** The latest picture of each TV's screen, by TV id. */
     val thumbnails: Map<String, ImageBitmap> = emptyMap(),
+    /** The hub's HDMI inputs (capture cards), for the input picker. */
+    val inputs: List<com.dakotaridge.evs.protocol.InputInfo> = emptyList(),
 ) {
     fun zoneName(id: String?): String = zones.firstOrNull { it.id == id }?.name ?: "Unassigned"
 

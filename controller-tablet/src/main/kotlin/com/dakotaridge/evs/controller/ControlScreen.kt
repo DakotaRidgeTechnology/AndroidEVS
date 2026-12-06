@@ -145,6 +145,7 @@ fun ControlScreen(
             } else {
                 SendBar(input, parsed, chosen, { picked = null; pickedList = null }, state.videos.size, { videosOpen.value = true },
                     loop, { loop = it }, selected, send, actions) { selected = emptySet() }
+                if (selected.isNotEmpty()) QuickBar(state, fleet.filter { it.tvId in selected }, actions)
             }
             HorizontalDivider(Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -436,6 +437,12 @@ private fun TvTile(
             val off = status == TileStatus.DISPLAY_OFF
             DropdownMenuItem(text = { Text(if (off) "Turn display on" else "Turn display off") }, onClick = {
                 actions.setPower(Target.Tv(tv.tvId), off); menu = false
+            })
+            DropdownMenuItem(text = { Text(if (tv.playback.muted) "Unmute" else "Mute") }, onClick = {
+                actions.setVolume(Target.Tv(tv.tvId), if (tv.playback.muted) com.dakotaridge.evs.protocol.VolumeChange.UNMUTE else com.dakotaridge.evs.protocol.VolumeChange.MUTE); menu = false
+            })
+            for (i in state.inputs) DropdownMenuItem(text = { Text("Show ${i.name}") }, onClick = {
+                actions.send(Target.Tv(tv.tvId), i.source, loop = false); menu = false
             })
             DropdownMenuItem(text = { Text("Identify (show name on TV)") }, onClick = { actions.identify(tv.tvId); menu = false })
             DropdownMenuItem(text = { Text("Edit name and zone…") }, onClick = { onEdit(); menu = false })
@@ -733,4 +740,46 @@ private fun HubAddressButton(state: ControlUiState, actions: ControlActions) {
         confirmButton = { TextButton(onClick = { actions.setHubAddress(text.trim()); open = false }) { Text("Save") } },
         dismissButton = { TextButton(onClick = { actions.setHubAddress(null); open = false }) { Text("Find automatically") } },
     )
+}
+
+/**
+ * Quick controls for the TVs tapped: display on/off, sound, and an HDMI input on the hub
+ * (a capture card) to show on them.
+ */
+@Composable
+private fun QuickBar(state: ControlUiState, tvs: List<TvStatus>, actions: ControlActions) {
+    val target = Target.Tvs(tvs.map { it.tvId })
+    val n = tvs.size
+    val allOff = tvs.isNotEmpty() && tvs.all { !it.playback.displayOn }
+    val allMuted = tvs.isNotEmpty() && tvs.all { it.playback.muted }
+    var inputsOpen by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(if (n == 1) tvs[0].name else "$n TVs", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
+        Spacer(Modifier.width(6.dp))
+        if (allOff) Button(onClick = { actions.setPower(target, true) }) { Text("Display on") }
+        else OutlinedButton(onClick = { actions.setPower(target, false) }) { Text("Display off") }
+        if (allMuted) Button(onClick = { actions.setVolume(target, com.dakotaridge.evs.protocol.VolumeChange.UNMUTE) }) { Text("Unmute") }
+        else OutlinedButton(onClick = { actions.setVolume(target, com.dakotaridge.evs.protocol.VolumeChange.MUTE) }) { Text("Mute") }
+        OutlinedButton(onClick = { actions.setVolume(target, com.dakotaridge.evs.protocol.VolumeChange.DOWN) }) { Text("Vol \u2212") }
+        OutlinedButton(onClick = { actions.setVolume(target, com.dakotaridge.evs.protocol.VolumeChange.UP) }) { Text("Vol +") }
+        Box {
+            FilledTonalButton(onClick = { inputsOpen = true }) { Text("Input \u25BE") }
+            DropdownMenu(expanded = inputsOpen, onDismissRequest = { inputsOpen = false }) {
+                if (state.inputs.isEmpty()) DropdownMenuItem(
+                    text = { Text("No HDMI inputs on the hub", color = EvsColors.muted) }, enabled = false, onClick = {},
+                )
+                for (i in state.inputs) DropdownMenuItem(
+                    text = { Text(i.name) },
+                    onClick = { actions.send(target, i.source, loop = false); inputsOpen = false },
+                )
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text("Standby screen") }, onClick = { actions.stop(target); inputsOpen = false })
+            }
+        }
+    }
 }

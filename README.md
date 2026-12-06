@@ -260,6 +260,13 @@ seconds (3 seconds after it changes), so the tablet's tiles and the admin page's
 tab show the real thing: the standby logo, the walkthrough playing, a web page. A guest
 casting from another app can't be pictured; that tile says so instead.
 
+**Quick controls:** tap one or more TVs on the tablet and a row appears under the link
+box: *Display on/off*, *Mute*, *Vol −/+*, and *Input*, which shows one of the hub's HDMI
+inputs (capture cards, by the names set on the admin page) on them, or the standby
+screen. A TV's long-press menu has the same. (The boxes can't switch a TV to one of the
+TV's own HDMI ports: a source plugged into the TV directly is chosen with the TV's remote.
+Plug it into a capture card on the hub instead to show it on any screen.)
+
 **Updating the tablet app:** when the hub has a newer build (after *Apps & updates* on the
 admin page), **Update app** appears at the top of the tablet's screen. *Hub…* shows the
 app's build and has *Check for updates* to ask straight away.

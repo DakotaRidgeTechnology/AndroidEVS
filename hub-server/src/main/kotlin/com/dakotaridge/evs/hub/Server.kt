@@ -109,7 +109,11 @@ fun Application.hubModule(
                         .mapNotNull { (it.playback.source as? com.dakotaridge.evs.protocol.MediaSource.LiveStream)?.path }
                         .filter(HdmiInputs::isInput).toSet()
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        if (System.currentTimeMillis() - scannedAt > 5_000) { cards = hdmi.cards(); scannedAt = System.currentTimeMillis() }
+                        if (System.currentTimeMillis() - scannedAt > 5_000) {
+                            cards = hdmi.cards(); scannedAt = System.currentTimeMillis()
+                            // The tablet's input picker: the cards plugged in now, by their names.
+                            fleet.inputs = cards.map { com.dakotaridge.evs.protocol.InputInfo(it.id, hdmi.name(it.id), relay.playPort) }
+                        }
                         hdmi.apply(shown, cards)
                     }
                     // No signal for 2 s in a row (one flat frame can be a real black slide

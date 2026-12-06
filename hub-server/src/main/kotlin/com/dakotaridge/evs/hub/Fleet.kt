@@ -135,6 +135,14 @@ class Fleet(
     }
 
     /** Saved scenes, for the tablets. */
+    /** The hub's HDMI inputs; tablets are told when the list or a name changes. */
+    var inputs: List<com.dakotaridge.evs.protocol.InputInfo> = emptyList()
+        @Synchronized set(value) {
+            if (value == field) return
+            field = value
+            controllers.forEach { it.send(Message.Inputs(value)) }
+        }
+
     var scenes: List<Scene> = emptyList()
         @Synchronized set(value) {
             if (value == field) return
@@ -288,6 +296,7 @@ class Fleet(
         peer.send(Message.Schedules(schedules))
         peer.send(library)
         peer.send(Message.Scenes(scenes))
+        if (inputs.isNotEmpty()) peer.send(Message.Inputs(inputs))
     }
 
     @Synchronized

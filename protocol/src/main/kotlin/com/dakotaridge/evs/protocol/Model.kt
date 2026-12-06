@@ -244,3 +244,9 @@ data class SceneSchedule(
 /** Sound: TV volume up or down a step (HDMI-CEC), or this screen's sound off or on. */
 @Serializable
 enum class VolumeChange { @SerialName("up") UP, @SerialName("down") DOWN, @SerialName("mute") MUTE, @SerialName("unmute") UNMUTE }
+
+/** An HDMI input on the hub; shown on screens as [source]. */
+@Serializable
+data class InputInfo(val id: String, val name: String, val port: Int = 8889) {
+    val source: MediaSource.LiveStream get() = MediaSource.LiveStream(id, port, name)
+}

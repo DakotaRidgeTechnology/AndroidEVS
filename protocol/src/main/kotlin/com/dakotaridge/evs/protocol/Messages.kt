@@ -171,6 +171,10 @@ sealed interface Message {
     @Serializable @SerialName("scenes")
     data class Scenes(val scenes: List<Scene>) : Message
 
+    /** The hub's HDMI inputs (capture cards plugged in now), for the tablet's input picker. */
+    @Serializable @SerialName("inputs")
+    data class Inputs(val inputs: List<InputInfo>) : Message
+
     // ---- hub -> TVs and controllers ----
     /** The current standby screen; null means the built-in default. Sent on connect and on change. */
     @Serializable @SerialName("standby")

@@ -166,4 +166,9 @@ class TabletScreenshots {
     @Test fun liveTiles() = shot("tablet-15-screen-pictures", studio.copy(thumbnails = studio.fleet.mapIndexed { i, tv ->
         tv.tvId to frame(logo = tv.playback.source == null, hue = 30 + i * 45)
     }.toMap()))
+
+    @Test fun quickControls() = shot("tablet-16-quick-controls", studio.copy(
+        inputs = listOf(com.dakotaridge.evs.protocol.InputInfo("hdmi-1", "Conference PC"), com.dakotaridge.evs.protocol.InputInfo("hdmi-2", "HDMI 2")),
+        thumbnails = studio.fleet.mapIndexed { i, tv -> tv.tvId to frame(logo = tv.playback.source == null, hue = 30 + i * 45) }.toMap(),
+    ), selected = setOf("perim-1", "perim-2"))
 }

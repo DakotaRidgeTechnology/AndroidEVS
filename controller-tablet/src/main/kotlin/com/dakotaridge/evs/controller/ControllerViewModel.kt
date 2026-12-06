@@ -150,6 +150,8 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
 
     /** The latest picture of each TV's screen, fetched from the hub when a TV sends a new one. */
     private val thumbnails = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    private val inputs: StateFlow<List<com.dakotaridge.evs.protocol.InputInfo>> = hub.incoming.filterIsInstance<Message.Inputs>()
+        .map { it.inputs }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val thumbLoaded = HashMap<String, Long>()
 
     init {
@@ -176,7 +178,7 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     ) { (c, err, f), sb, up, sch, r ->
         ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, r.zones, r.standbyImage, r.update, r.library.videos, r.library.playlists, r.scenes,
             appBuild = updater.installed)
-    }.combine(thumbnails) { st, th -> st.copy(thumbnails = th) }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
+    }.combine(combine(thumbnails, inputs, ::Pair)) { st, (th, ins) -> st.copy(thumbnails = th, inputs = ins) }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
 
     override fun send(target: Target, source: MediaSource, loop: Boolean) {
         hub.send(Message.SendContent(target, source, synced = true, loop = loop))
