@@ -102,6 +102,6 @@ private class LiveBridge(private val engine: PlaybackEngine, private val screen:
 
 fun livePlayerPage(ctx: android.content.Context, s: Screen.Live): String {
     val page = ctx.assets.open("live-player.html").bufferedReader().use { it.readText() }
-    val cfg = buildJsonObject { put("whep", s.whepUrl); put("hdmi", s.isHdmi) }.toString()
+    val cfg = buildJsonObject { put("whep", s.whepUrl); put("hdmi", s.isHdmi); s.soundUrl?.let { put("sound", it) } }.toString()
     return page.replace(Regex("""/\*CONFIG\*/.*?/\*END\*/"""), Regex.escapeReplacement(cfg))
 }

@@ -26,7 +26,7 @@ sealed interface Screen {
     data object Video : Screen
     data class Web(val url: String) : Screen
     /** A live stream from the relay (WHEP), in the app's own player page. */
-    data class Live(val whepUrl: String, val title: String = "") : Screen {
+    data class Live(val whepUrl: String, val title: String = "", val soundUrl: String? = null) : Screen {
         /** An HDMI input on the hub (relay path hdmi-N). */
         val isHdmi: Boolean get() = Regex("/hdmi-\\d+/whep$").containsMatchIn(whepUrl)
     }
@@ -100,7 +100,8 @@ class PlaybackEngine(
                 player.stop()
                 liveStats = null
                 _liveSignal.value = true
-                _screen.value = Screen.Live("http://$host:${s.port}/${s.path}/whep", s.title)
+                _screen.value = Screen.Live("http://$host:${s.port}/${s.path}/whep", s.title,
+                    s.soundPath?.let { "http://$host:${s.port}/$it/whep" })
             }
             is MediaSource.HubImage -> {
                 schedule = null

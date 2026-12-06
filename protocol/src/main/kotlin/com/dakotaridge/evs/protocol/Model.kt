@@ -82,7 +82,13 @@ sealed interface MediaSource {
      * relay's WebRTC page at http://<hub>:[port]/[path]/. Live, so every TV is ~0.5 s behind.
      */
     @Serializable @SerialName("live_stream")
-    data class LiveStream(val path: String, val port: Int = 8889, override val title: String = "Shared screen") : MediaSource
+    data class LiveStream(
+        val path: String,
+        val port: Int = 8889,
+        override val title: String = "Shared screen",
+        /** A second relay path with the stream's sound, played alongside (AirPlay). */
+        val soundPath: String? = null,
+    ) : MediaSource
 
     /** A web page shown full screen. */
     @Serializable @SerialName("web_page")

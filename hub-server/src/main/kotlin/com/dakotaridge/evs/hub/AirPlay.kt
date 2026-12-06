@@ -12,7 +12,8 @@ import java.security.MessageDigest
  * relay at rtsp://127.0.0.1:8554/airplay-<zone>. The hub notices the stream there and puts
  * it on the zone's screens; when the guest stops mirroring, the screens go back to standby.
  *
- * Video only for now: the phone's sound isn't played on the screens.
+ * The phone's sound goes to the relay on its own path, airplay-<zone>-sound (UxPlay plays
+ * sound in a pipeline of its own), and the screens play it alongside the picture.
  * Ports: zone n (0, 1, ...) uses TCP and UDP [basePort]+10n .. +2 (firewall: NETWORK.md).
  */
 class AirPlay(
@@ -20,11 +21,15 @@ class AirPlay(
     private val rtsp: String = "rtsp://127.0.0.1:8554",
     private val basePort: Int = 7000,
     private val encoder: LiveEncoder = LiveEncoder(),
+    /** Send the phone's sound to the screens too. */
+    private val sound: Boolean = true,
 ) {
     private val log = LoggerFactory.getLogger("evs-airplay")
 
-    data class Spec(val zoneId: String, val name: String, val code: String, val port: Int) {
+    data class Spec(val zoneId: String, val name: String, val code: String, val port: Int, val sound: Boolean = true) {
         val path: String get() = pathFor(zoneId)
+        /** The relay path of the phone's sound, if it is sent. */
+        val soundPath: String? get() = if (sound) "$path-sound" else null
     }
 
     private class Running(val spec: Spec, val process: Process, val startedAt: Long = System.currentTimeMillis())
@@ -41,7 +46,7 @@ class AirPlay(
 
     /** What should run: a receiver per zone, in zone order (which fixes their ports). */
     fun specs(zones: List<Pair<String, String>>, code: String): List<Spec> =
-        zones.mapIndexed { i, (id, name) -> Spec(id, name, code, basePort + 10 * i) }
+        zones.mapIndexed { i, (id, name) -> Spec(id, name, code, basePort + 10 * i, sound) }
 
     fun command(spec: Spec): List<String> = listOf(
         binary,
@@ -50,7 +55,6 @@ class AirPlay(
         "-p", spec.port.toString(),
         "-m", macFor(spec.zoneId),                    // stable, so phones remember the receiver
         "-fps", "30",
-        "-a",                                         // no sound (yet)
         "-reset", "2",                                // a phone that vanishes frees the screens in ~6 s
         "-nohold",                                    // a new guest takes over from the last one
         // UxPlay decodes and scales the phone's video, then hands it to this "video sink".
@@ -59,7 +63,17 @@ class AirPlay(
         // H.264); a tee to the relay, ending in a fakesink, which takes "sync".
         "-vs", "identity ! videoconvert ! ${encoder.x264()} ! tee name=relay " +
             "! queue ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0 relay. ! queue ! fakesink",
-    )
+    ) + soundArgs(spec)
+
+    /**
+     * The sound: UxPlay decodes it, then hands it to this "audio sink", adding "sync=..."
+     * after the last word. Opus for WebRTC, to its own relay path, with the same tee and
+     * fakesink as the video (which keeps it in time). Or no sound at all ("-a").
+     */
+    private fun soundArgs(spec: Spec): List<String> =
+        if (spec.soundPath == null) listOf("-a")
+        else listOf("-as", "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=128000 " +
+            "! tee name=sound ! queue ! rtspclientsink location=$rtsp/${spec.soundPath} protocols=tcp latency=0 sound. ! queue ! fakesink")
 
     /** Start, restart (name, code or port changed) and stop receivers to match [wanted]. */
     @Synchronized
@@ -147,7 +161,7 @@ class AirPlayShows(private val fleet: Fleet, private val isLive: suspend (AirPla
         states.keys.retainAll(active.map { it.zoneId }.toSet())
         for (spec in active) {
             val st = states.getOrPut(spec.zoneId) { State() }
-            val source = com.dakotaridge.evs.protocol.MediaSource.LiveStream(spec.path, title = "AirPlay")
+            val source = sourceFor(spec)
             if (isLive(spec)) {
                 st.notLiveSince = 0
                 if (!st.shown) {
@@ -165,5 +179,11 @@ class AirPlayShows(private val fleet: Fleet, private val isLive: suspend (AirPla
                 }
             }
         }
+    }
+
+    companion object {
+        /** What the screens are sent: the picture's relay path, and the sound's. */
+        fun sourceFor(spec: AirPlay.Spec) =
+            com.dakotaridge.evs.protocol.MediaSource.LiveStream(spec.path, title = "AirPlay", soundPath = spec.soundPath)
     }
 }

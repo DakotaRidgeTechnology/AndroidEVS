@@ -12,6 +12,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backgr
 </head><body>
 <!-- A transparent poster: no grey play icon before the first frame, just black. -->
 <video id="v" autoplay playsinline poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+<audio id="a" autoplay></audio>
 <div id="msg"></div>
 <script>
 /*
@@ -21,6 +22,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backgr
  * The app fills in CONFIG.
  */
 var CONFIG = /*CONFIG*/{"whep":"http://127.0.0.1:8889/test/whep","hdmi":false}/*END*/;
+// CONFIG.sound (optional): the stream's sound on a relay path of its own (AirPlay).
 
 var video = document.getElementById("v"), msg = document.getElementById("msg");
 var pc = null, session = null, retry = null, last = null, stream = null;
@@ -119,7 +121,7 @@ function start() {
 var syncTarget = 0, hold = 0, receivers = {}, delays = [], shownDelay = null;
 function setSync(ms) { syncTarget = ms; if (!ms) { hold = 0; applyHold(); } }
 function applyHold() {
-  ["video", "audio"].forEach(function (k) {
+  ["video", "audio", "sound"].forEach(function (k) {
     var r = receivers[k];
     if (r && "jitterBufferTarget" in r) r.jitterBufferTarget = syncTarget ? hold : null;
   });
@@ -143,6 +145,55 @@ setInterval(function () {
   hold = Math.max(20, Math.min(2000, hold + err * 0.35));
   applyHold();
 }, 1000);
+
+// ---- The sound, when it comes on its own path (AirPlay) ----
+// Its own connection, retried on its own: the picture doesn't wait for it, nor it for the
+// picture. Held back by the same amount as the picture (receivers.sound), so they match.
+var soundEl = document.getElementById("a"), soundPc = null, soundSession = null, soundRetry = null;
+function soundLater(ms) {
+  if (soundRetry) return;
+  soundRetry = setTimeout(function () { soundRetry = null; startSound(); }, ms);
+}
+function startSound() {
+  if (soundPc) { try { soundPc.close(); } catch (e) {} soundPc = null; }
+  if (soundSession) { fetch(soundSession, { method: "DELETE" }).catch(function () {}); soundSession = null; }
+  var p = soundPc = new RTCPeerConnection(), useTcp = tcp, answered = false;
+  setTimeout(function () {
+    if (p === soundPc && answered && p.connectionState !== "connected") startSound();
+  }, 8000);
+  p.addTransceiver("audio", { direction: "recvonly" });
+  p.ontrack = function (e) {
+    soundEl.srcObject = new MediaStream([e.track]);
+    receivers.sound = e.receiver;
+    applyHold();
+    soundEl.play().catch(function () {});
+  };
+  p.onconnectionstatechange = function () {
+    if (p !== soundPc) return;
+    if (p.connectionState === "failed" || p.connectionState === "closed") soundLater(1000);
+    if (p.connectionState === "disconnected") soundLater(3000);
+  };
+  p.createOffer().then(function (o) { return p.setLocalDescription(o); }).then(function () {
+    return new Promise(function (done) {
+      if (p.iceGatheringState === "complete") return done();
+      p.onicegatheringstatechange = function () { if (p.iceGatheringState === "complete") done(); };
+      setTimeout(done, 1500);
+    });
+  }).then(function () {
+    return fetch(CONFIG.sound, { method: "POST", headers: { "Content-Type": "application/sdp" }, body: p.localDescription.sdp });
+  }).then(function (r) {
+    if (r.status !== 201) throw new Error("relay answered " + r.status);
+    var loc = r.headers.get("Location");
+    if (loc) soundSession = new URL(loc, CONFIG.sound).toString();
+    return r.text();
+  }).then(function (sdp) {
+    if (p !== soundPc) return;
+    answered = true;
+    return p.setRemoteDescription({ type: "answer", sdp: useTcp ? tcpOnly(sdp) : sdp });
+  }).catch(function () {
+    if (p === soundPc) soundLater(2000);
+  });
+}
 
 // What this box gets and draws, for the admin page.
 function report() {
@@ -172,6 +223,7 @@ function report() {
       viaTcp ? "TCP" : "UDP",
       shownDelay == null ? "" : syncTarget ? "in step " + Math.round(shownDelay) + "/" + syncTarget + " ms" : "shown " + Math.round(shownDelay) + " ms after arrival",
     ];
+    if (CONFIG.sound) parts.push(soundPc && soundPc.connectionState === "connected" ? "sound" : "no sound yet");
     if (v.decoderImplementation) parts.push("decoder " + v.decoderImplementation);
     if (lost > 0) parts.push(lost + " packets lost");
     if (dropped > 0) parts.push(dropped + " frames dropped in 5 s");
@@ -219,5 +271,6 @@ setInterval(function () {
 }, 500);
 
 start();
+if (CONFIG.sound) startSound();
 </script>
 </body></html>

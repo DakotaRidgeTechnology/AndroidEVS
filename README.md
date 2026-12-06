@@ -97,8 +97,8 @@ sends something else).
 
 **AirPlay:** iPhones, iPads and Macs see one AirPlay receiver per zone open to guests
 (*Screen Mirroring* → "Perimeter", "Conference room") and are asked for the same code.
-The mirrored screen shows on that zone's screens until the guest stops mirroring. No
-sound on the screens yet. It needs the relay too, and on a separate guest Wi-Fi an mDNS
+The mirrored screen, with its sound, shows on that zone's screens until the guest stops
+mirroring (`EVS_AIRPLAY_SOUND=off` for the picture only). It needs the relay too, and on a separate guest Wi-Fi an mDNS
 reflector and one more firewall rule (NETWORK.md, *AirPlay*).
 
 Screen sharing uses a relay on the hub (mediamtx, installed by `install-hub.sh` as

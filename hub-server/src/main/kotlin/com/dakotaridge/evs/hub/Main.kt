@@ -71,10 +71,11 @@ fun main() {
             whip = System.getenv("EVS_RELAY_WHIP") ?: "http://127.0.0.1:8889",
             playPort = System.getenv("EVS_RELAY_PORT")?.toIntOrNull() ?: 8889,
         )
-        // AirPlay receivers (UxPlay) per zone open to guests; EVS_AIRPLAY=off to leave them out.
+        // AirPlay receivers (UxPlay) per zone open to guests; EVS_AIRPLAY=off to leave them out,
+        // EVS_AIRPLAY_SOUND=off to show the picture without the phone's sound.
         val airplay = if (System.getenv("EVS_AIRPLAY") == "off" || relay == null) null
             else AirPlay(binary = System.getenv("EVS_UXPLAY") ?: "uxplay", basePort = System.getenv("EVS_AIRPLAY_PORT")?.toIntOrNull() ?: 7000,
-                encoder = LiveEncoder.fromEnv())
+                encoder = LiveEncoder.fromEnv(), sound = System.getenv("EVS_AIRPLAY_SOUND") != "off")
         // HDMI inputs: USB capture cards on the hub, through the relay; EVS_HDMI=off to leave them out.
         val hdmi = if (System.getenv("EVS_HDMI") == "off" || relay == null) null
             else HdmiInputs(namesFile = File(dataDir, "hdmi-names.json"),

@@ -31,6 +31,23 @@ class AirPlayTest {
     }
 
     @Test
+    fun thePhonesSoundGoesToItsOwnRelayPathAndOnToTheScreens() {
+        val spec = AirPlay().specs(listOf("perimeter" to "Perimeter"), "4821").single()
+        val cmd = AirPlay().command(spec)
+        assertTrue("-a" !in cmd)
+        val sink = cmd[cmd.indexOf("-as") + 1]
+        assertTrue("rtsp://127.0.0.1:8554/airplay-perimeter-sound" in sink, sink)
+        assertTrue("opusenc" in sink && sink.endsWith("! fakesink"), sink)
+        val source = AirPlayShows.sourceFor(spec)
+        assertEquals("airplay-perimeter-sound", source.soundPath)
+
+        val quiet = AirPlay(sound = false).specs(listOf("perimeter" to "Perimeter"), "4821").single()
+        assertTrue("-a" in AirPlay(sound = false).command(quiet))
+        assertTrue("-as" !in AirPlay(sound = false).command(quiet))
+        assertEquals(null, AirPlayShows.sourceFor(quiet).soundPath)
+    }
+
+    @Test
     fun receiversRestartWhenTheCodeChangesAndStopWhenAZoneCloses() {
         val dir = Files.createTempDirectory("ap").toFile()
         val log = File(dir, "started")
