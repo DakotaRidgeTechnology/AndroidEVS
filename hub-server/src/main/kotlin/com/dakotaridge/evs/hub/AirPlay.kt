@@ -108,7 +108,9 @@ class AirPlay(
             if (spec.zoneId in running) continue
             if ((retryAt[spec.zoneId] ?: 0) > now && byZone[spec.zoneId] == spec) continue
             val p = runCatching {
-                ProcessBuilder(command(spec)).redirectErrorStream(true).start()
+                // stdbuf: UxPlay's messages line by line (into a pipe it would hold them until it exits).
+                ProcessBuilder((if (File(STDBUF).canExecute()) listOf(STDBUF, "-oL", "-eL") else emptyList<String>()) + command(spec))
+                    .redirectErrorStream(true).start()
             }.onFailure { log.warn("Could not start AirPlay receiver for {}: {}", spec.name, it.message) }.getOrNull() ?: continue
             running[spec.zoneId] = Running(spec, p)
             Thread({
@@ -148,6 +150,7 @@ class AirPlay(
     companion object {
         /** How long intervideosrc keeps showing a phone's last frame: a day, i.e. always. */
         const val STILL_NS = 86_400_000_000_000L
+        private const val STDBUF = "/usr/bin/stdbuf"
 
         fun pathFor(zoneId: String) = "airplay-" + zoneId.lowercase().replace(Regex("[^a-z0-9_-]"), "-")
 
