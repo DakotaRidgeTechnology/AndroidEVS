@@ -146,7 +146,7 @@ setInterval(report, 5000);
 // Is there a picture? Not while not connected; for an HDMI input, also not while no frames
 // arrive (the hub's encoder sends frames even for a still picture, so none = no signal).
 // Only after 3 s of nothing, so a short drop or the start doesn't flash the slate.
-var frames = -1, lastGood = performance.now(), hasPicture = true;
+var frames = -1, lastGood = performance.now(), hasPicture = true, ended = false;
 setInterval(function () {
   var now = performance.now();
   var n = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality().totalVideoFrames : 0;
@@ -154,6 +154,9 @@ setInterval(function () {
   var connected = pc && pc.connectionState === "connected";
   if (connected && (flowing || !CONFIG.hdmi)) lastGood = now;
   var has = now - lastGood < 3000;
+  // A share or AirPlay that has been gone for 30 s won't come back (e.g. the hub restarted
+  // and forgot it): back to the standby screen. An HDMI input keeps its "No signal" slate.
+  if (!CONFIG.hdmi && now - lastGood > 30000 && window.EVS && window.EVS.end && !ended) { ended = true; window.EVS.end(); }
   if (has !== hasPicture) {
     hasPicture = has;
     if (window.EVS && window.EVS.picture) window.EVS.picture(has);

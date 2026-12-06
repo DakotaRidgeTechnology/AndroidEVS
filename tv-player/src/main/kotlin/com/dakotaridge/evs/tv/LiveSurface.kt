@@ -56,7 +56,7 @@ fun LiveSurface(app: EvsTvApp, s: Screen.Live) = key(s) {
                     settings.loadWithOverviewMode = true
                     webViewClient = WebViewClient()
                     webChromeClient = WebChromeClient()
-                    addJavascriptInterface(LiveBridge(app.engine) { picture.value = it }, "EVS")
+                    addJavascriptInterface(LiveBridge(app.engine, s) { picture.value = it }, "EVS")
                     val origin = java.net.URI(s.whepUrl).resolve("/").toString()
                     loadDataWithBaseURL(origin, livePlayerPage(ctx, s), "text/html", "utf-8", null)
                 }
@@ -86,10 +86,12 @@ private fun NoPicture(app: EvsTvApp, s: Screen.Live) {
     }
 }
 
-private class LiveBridge(private val engine: PlaybackEngine, private val onPicture: (Boolean) -> Unit) {
+private class LiveBridge(private val engine: PlaybackEngine, private val screen: Screen.Live, private val onPicture: (Boolean) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     @JavascriptInterface fun stats(text: String) { main.post { engine.liveStats(text) } }
     @JavascriptInterface fun picture(on: Boolean) { main.post { onPicture(on) } }
+    /** The stream is gone for good: back to standby (if this stream is still what's shown). */
+    @JavascriptInterface fun end() { main.post { if (engine.screen.value == screen) engine.stop() } }
 }
 
 fun livePlayerPage(ctx: android.content.Context, s: Screen.Live): String {
