@@ -7,6 +7,8 @@ tablet app) that went with it.
 | Name | Commit | Date | What's in it |
 |---|---|---|---|
 | stable-2026-12-06 | `ba402a0` | 2026-12-06 | Video library (admin page, guest page, tablet), AirPlay with sound, HDMI inputs, guest sharing, the review pass. Apps build 30 (from `ba402a0`). |
+| stable-2026-12-06b | `7af9487` | 2026-12-06 | Open app (streaming apps), welcome messages, presentations (PDF drawings), tablet lockdown. Tablet still has the Standby button. |
+| stable-2026-12-06c | `21dccc4` | 2026-12-06 | As above, with the standby screen changed on the admin page only (tablet button and open upload address removed). |
 
 ## Making one
 
