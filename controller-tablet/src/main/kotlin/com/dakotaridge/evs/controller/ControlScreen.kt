@@ -115,7 +115,10 @@ fun ControlScreen(
     initialVideo: LibraryVideo? = null,
     scenesOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     soundOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
+    adminOpen: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
 ) {
+    // The hub's admin page, full screen, behind its password.
+    if (adminOpen.value) { AdminScreen(HubLocator.httpBase(state.hubUrl)) { adminOpen.value = false }; return }
     val fleet = state.fleet
     var selected by remember { mutableStateOf(initialSelected) }
     var loop by remember { mutableStateOf(true) }
@@ -139,7 +142,7 @@ fun ControlScreen(
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 20.dp).fillMaxSize()) {
-            Header(state, actions, editing, schedulesOpen, standbyOpen, compact, scenesOpen, soundOpen) { selected = emptySet() }
+            Header(state, actions, editing, schedulesOpen, standbyOpen, compact, scenesOpen, soundOpen, adminOpen) { selected = emptySet() }
             if (editing.value) {
                 EditBar(state, actions)
             } else {
@@ -231,7 +234,7 @@ private class Sender(val source: MediaSource?, val loop: Boolean, val actions: C
 private fun Header(
     state: ControlUiState, actions: ControlActions, editing: MutableState<Boolean>,
     schedulesOpen: MutableState<Boolean>, standbyOpen: MutableState<Boolean>, compact: MutableState<Boolean>,
-    scenesOpen: MutableState<Boolean>, soundOpen: MutableState<Boolean>, clearSelection: () -> Unit,
+    scenesOpen: MutableState<Boolean>, soundOpen: MutableState<Boolean>, adminOpen: MutableState<Boolean>, clearSelection: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (editing.value) "Edit layout" else "EVS Control", style = MaterialTheme.typography.headlineSmall)
@@ -247,6 +250,7 @@ private fun Header(
             TextButton(onClick = { standbyOpen.value = true }) { Text("Standby screen") }
             TextButton(onClick = { schedulesOpen.value = true }) { Text("Schedule") }
             TextButton(onClick = { editing.value = true; clearSelection() }) { Text("Edit layout") }
+            TextButton(onClick = { adminOpen.value = true }) { Text("Admin") }
             HubAddressButton(state, actions)
             state.update?.let { u ->
                 Spacer(Modifier.width(8.dp))

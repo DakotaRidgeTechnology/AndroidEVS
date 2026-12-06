@@ -267,6 +267,10 @@ screen. A TV's long-press menu has the same. (The boxes can't switch a TV to one
 TV's own HDMI ports: a source plugged into the TV directly is chosen with the TV's remote.
 Plug it into a capture card on the hub instead to show it on any screen.)
 
+**Admin on the tablet:** *Admin* at the top of the tablet's screen opens the hub's admin
+page inside the app: the same page, behind the same password. *Close* (or Back from the
+first page) signs out, so the tablet never stays signed in.
+
 **Updating the tablet app:** when the hub has a newer build (after *Apps & updates* on the
 admin page), **Update app** appears at the top of the tablet's screen. *Hub…* shows the
 app's build and has *Check for updates* to ask straight away.
