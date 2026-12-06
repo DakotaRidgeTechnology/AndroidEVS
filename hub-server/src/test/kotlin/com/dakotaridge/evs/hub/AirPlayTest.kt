@@ -28,6 +28,8 @@ class AirPlayTest {
         assertTrue("rtsp://127.0.0.1:8554/airplay-conference_room" in sink, sink)
         assertTrue(sink.startsWith("identity !"), "UxPlay puts name= after the first word")
         assertTrue(sink.endsWith("! fakesink"), "and sync= after the last, which must be a real sink")
+        assertEquals("no", cmd[cmd.indexOf("-vsync") + 1], "frames not held back for the sound's timing")
+        assertTrue("intervideosrc channel=airplay-conference_room ! video/x-raw,framerate=30/1" in sink, "re-timed: UxPlay's frames have no timestamps")
     }
 
     @Test
@@ -35,7 +37,6 @@ class AirPlayTest {
         val spec = AirPlay().specs(listOf("perimeter" to "Perimeter"), "4821").single()
         val cmd = AirPlay().command(spec)
         assertTrue("-a" !in cmd)
-        assertEquals("no", cmd[cmd.indexOf("-vsync") + 1], "frames not held back for the sound's timing")
         val sink = cmd[cmd.indexOf("-as") + 1]
         assertTrue("rtsp://127.0.0.1:8554/airplay-perimeter-sound" in sink, sink)
         assertTrue("opusenc" in sink && sink.endsWith("! fakesink"), sink)

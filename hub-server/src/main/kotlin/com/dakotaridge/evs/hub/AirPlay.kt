@@ -57,25 +57,29 @@ class AirPlay(
         "-fps", "30",
         "-reset", "2",                                // a phone that vanishes frees the screens in ~6 s
         "-nohold",                                    // a new guest takes over from the last one
+        // Don't time frames against the phone's sound: with sound on, that holds frames back
+        // or drops them (black screens). Frames then come with no timestamps, so they are
+        // re-timed below.
+        "-vsync", "no",
         // UxPlay decodes and scales the phone's video, then hands it to this "video sink".
         // It puts "name=video_sink" after the first word and "sync=..." after the last, so:
-        // identity first; re-encode for the relay (WebRTC players want constrained-baseline
-        // H.264); a tee to the relay, ending in a fakesink, which takes "sync".
-        "-vs", "identity ! videoconvert ! ${encoder.x264()} ! tee name=relay " +
+        // identity first. Then intervideosink/intervideosrc: frames in as they come, out on a
+        // steady frame rate with fresh timestamps from the clock (without them the screens show
+        // only the first frame). Re-encoded for the relay, then a tee to the relay, ending in
+        // a fakesink, which takes "sync".
+        "-vs", "identity ! videoconvert ! intervideosink channel=${spec.path} sync=false " +
+            "intervideosrc channel=${spec.path} ! video/x-raw,framerate=${encoder.fps}/1 ! videoconvert ! ${encoder.x264()} ! tee name=relay " +
             "! queue ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0 relay. ! queue ! fakesink",
     ) + soundArgs(spec)
 
     /**
      * The sound: UxPlay decodes it, then hands it to this "audio sink", adding "sync=..."
      * after the last word. Opus for WebRTC, to its own relay path, with the same tee and
-     * fakesink as the video (which keeps it in time). Or no sound at all ("-a").
+     * fakesink as the video. The screens play it as it arrives. Or no sound at all ("-a").
      */
     private fun soundArgs(spec: Spec): List<String> =
         if (spec.soundPath == null) listOf("-a")
-        // -vsync no: UxPlay would otherwise hold each frame back to match the phone's sound
-        // timing, which stalls the picture to the relay (black screens). The screens play the
-        // sound on its own as it arrives, so both just flow straight through.
-        else listOf("-vsync", "no", "-as", "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=128000 " +
+        else listOf("-as", "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=128000 " +
             "! tee name=sound ! queue ! rtspclientsink location=$rtsp/${spec.soundPath} protocols=tcp latency=0 sound. ! queue ! fakesink")
 
     /** Start, restart (name, code or port changed) and stop receivers to match [wanted]. */
