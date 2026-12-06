@@ -9,7 +9,7 @@ import java.security.MessageDigest
  * open to guests, named after the zone ("Perimeter", "Conference room"). Each is a UxPlay
  * process, started and restarted by the hub, that asks the phone for the same 4-digit
  * code the screens show, and sends the mirrored video (decoded, re-encoded for WebRTC) to the
-
+ * relay at rtsp://127.0.0.1:8554/airplay-<zone>. The hub notices the stream there and puts
  * it on the zone's screens; when the guest stops mirroring, the screens go back to standby.
  *
  * Video only for now: the phone's sound isn't played on the screens.
