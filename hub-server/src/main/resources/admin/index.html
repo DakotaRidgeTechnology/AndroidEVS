@@ -327,7 +327,8 @@
         h("td", {}, [name]), h("td", {}, [zone]),
         h("td", { class: "dim", text: !t.online ? "offline" : !t.displayOn ? "display off" : (t.showing || "standby") }),
         h("td", { class: "dim", text: t.address || "–" }),
-        h("td", { class: "dim", text: (t.appVersion || "–").replace("0.1.0+", "") }),
+        h("td", { class: "dim", title: t.appVersion || "", text: !t.appVersion ? "–"
+          : t.appVersion.indexOf("+") < 0 ? "older build: update" : t.appVersion.split("+")[1] }),
         h("td", {}, [actions]),
       ]));
     });
