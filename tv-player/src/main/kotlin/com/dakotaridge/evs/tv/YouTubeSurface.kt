@@ -3,7 +3,6 @@ package com.dakotaridge.evs.tv
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +33,7 @@ fun YouTubeSurface(app: EvsTvApp, s: Screen.YouTube) = key(s) {
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 webViewClient = WebViewClient()
-                webChromeClient = WebChromeClient()
+                webChromeClient = QuietChromeClient()
                 addJavascriptInterface(HubClock(app.engine), "EVS")
                 loadDataWithBaseURL(APP_ORIGIN, youTubeSyncPage(ctx, s), "text/html", "utf-8", null)
             }

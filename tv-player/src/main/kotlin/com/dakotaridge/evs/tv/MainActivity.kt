@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -158,7 +157,7 @@ private fun WebSurface(url: String) {
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
                 webViewClient = WebViewClient()
-                webChromeClient = WebChromeClient()
+                webChromeClient = QuietChromeClient()
             }
         },
         update = { view ->

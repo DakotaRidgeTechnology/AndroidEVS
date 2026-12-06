@@ -10,7 +10,8 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backgr
 #msg{position:absolute;left:0;right:0;bottom:40px;text-align:center;color:#888;font:28px sans-serif}
 </style>
 </head><body>
-<video id="v" autoplay playsinline></video>
+<!-- A transparent poster: no grey play icon before the first frame, just black. -->
+<video id="v" autoplay playsinline poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
 <div id="msg"></div>
 <script>
 /*

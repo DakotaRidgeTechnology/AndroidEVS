@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -61,7 +60,7 @@ fun LiveSurface(app: EvsTvApp, s: Screen.Live) = key(s) {
                     settings.useWideViewPort = true
                     settings.loadWithOverviewMode = true
                     webViewClient = WebViewClient()
-                    webChromeClient = WebChromeClient()
+                    webChromeClient = QuietChromeClient()
                     addJavascriptInterface(LiveBridge(app.engine, s) { picture.value = it }, "EVS")
                     val origin = java.net.URI(s.whepUrl).resolve("/").toString()
                     loadDataWithBaseURL(origin, livePlayerPage(ctx, s), "text/html", "utf-8", null)
