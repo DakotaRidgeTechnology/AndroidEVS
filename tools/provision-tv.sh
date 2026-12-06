@@ -92,7 +92,7 @@ sh pm list packages -f -u > "$REPORT.before" || true
 
 say "Install player"
 if [ -f "$APK" ]; then
-  do_ a install -r -g "$APK" >/dev/null && echo "   installed $(basename "$APK")"
+  do_ a install -r -g "$APK" >/dev/null && echo "   installed $(basename "$APK"): build $(sh dumpsys package "$PKG" | sed -n 's/^ *versionName=//p' | head -1)"
 else
   sh pm path "$PKG" >/dev/null 2>&1 || { echo "No player app found. Publish one with GitHub Actions (README, 'Building and signing the apps') or pass --apk <file>."; exit 1; }
   echo "   APK not found; keeping installed version"
