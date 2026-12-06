@@ -222,25 +222,8 @@ fun Application.hubModule(
             call.respondText("displays ${if (on) "on" else "off"}: $n TV(s)")
         }
 
-        // Company standby screen. Upload: PUT the raw file with its Content-Type, and the
-        // original file name in X-File-Name. Served at a versioned path for caching.
-        put("/api/standby") {
-            val type = call.request.headers[HttpHeaders.ContentType] ?: ""
-            // URL-encoded by the tablet and the admin page (headers are ASCII only).
-            val name = call.request.headers["X-File-Name"]?.let { runCatching { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.getOrDefault(it) } ?: "standby"
-            try {
-                val info = standby.save(type, name, call.receiveChannel())
-                fleet.standby = info
-                call.respondText(EvsJson.encodeToString(StandbyInfo.serializer(), info), ContentType.Application.Json)
-            } catch (e: StandbyStore.Rejected) {
-                call.respondText(e.message ?: "rejected", status = HttpStatusCode.BadRequest)
-            }
-        }
-        delete("/api/standby") {
-            standby.clear()
-            fleet.standby = null
-            call.respond(HttpStatusCode.NoContent)
-        }
+        // The company standby screen: changed only on the admin page (behind its password),
+        // served here at a versioned path for caching.
         get("/standby/{version}") {
             val info = standby.current?.takeIf { it.version == call.parameters["version"] }
                 ?: return@get call.respond(HttpStatusCode.NotFound)

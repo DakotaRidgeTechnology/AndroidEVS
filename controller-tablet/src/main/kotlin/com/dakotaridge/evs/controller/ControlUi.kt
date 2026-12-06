@@ -21,7 +21,6 @@ data class ControlUiState(
     val hubUrl: String = "",
     val fleet: List<TvStatus> = emptyList(),
     val standby: StandbyInfo? = null,
-    val uploading: Boolean = false,
     val schedules: List<PowerSchedule> = emptyList(),
     /** The zones, in display order, as the hub last announced them. */
     val zones: List<ZoneInfo> = Zones.defaults,
@@ -60,8 +59,6 @@ interface ControlActions {
     fun send(target: Target, source: MediaSource, loop: Boolean)
     fun move(fromTvId: String, to: Target, stopSource: Boolean)
     fun stop(target: Target)
-    fun uploadStandby(uri: Uri)
-    fun resetStandby()
     fun setHubAddress(url: String?)
     /** Turn displays on/off now (HDMI-CEC through the boxes). */
     fun setPower(target: Target, on: Boolean)

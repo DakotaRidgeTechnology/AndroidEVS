@@ -128,9 +128,6 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
         }
     }
 
-    private val _uploading = MutableStateFlow(false)
-    val uploading: StateFlow<Boolean> = _uploading
-
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val errors: SharedFlow<String> = _errors
 
@@ -178,9 +175,9 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
 
     val uiState: StateFlow<ControlUiState> = combine(
         combine(connected, connectionError, fleet, ::Triple),
-        standby, uploading, schedules, combine(zones, standbyImage, _update, library, scenes, ::Rest),
-    ) { (c, err, f), sb, up, sch, r ->
-        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, r.zones, r.standbyImage, r.update, r.library.videos, r.library.playlists, r.scenes,
+        standby, schedules, combine(zones, standbyImage, _update, library, scenes, ::Rest),
+    ) { (c, err, f), sb, sch, r ->
+        ControlUiState(c, err, hubLocator.url(), f, sb, sch, r.zones, r.standbyImage, r.update, r.library.videos, r.library.playlists, r.scenes,
             appBuild = updater.installed)
     }.combine(combine(thumbnails, inputs, presentations, welcomes, ::Quad)) { st, q ->
         st.copy(thumbnails = q.a, inputs = q.b, presentations = q.c, welcomes = q.d)
@@ -228,48 +225,6 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     override fun setSchedules(schedules: List<PowerSchedule>) { hub.send(Message.SetSchedules(schedules)) }
 
     private fun hubHttp() = HubLocator.httpBase(hubLocator.url())
-
-    /** Stream a picked image/video to the hub as the new standby screen (no full copy in memory). */
-    override fun uploadStandby(uri: Uri) {
-        if (_uploading.value) return
-        val resolver = getApplication<Application>().contentResolver
-        viewModelScope.launch {
-            _uploading.value = true
-            try {
-                val type = resolver.getType(uri) ?: "application/octet-stream"
-                if (type !in StandbyInfo.allowedTypes) {
-                    _errors.emit("Choose a PNG, JPEG or WebP image, or an MP4 or WebM video"); return@launch
-                }
-                var name = "standby"; var size: Long? = null
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) { name = c.getString(0) ?: name; size = c.getLong(1).takeIf { it > 0 } }
-                }
-                if ((size ?: 0) > StandbyInfo.MAX_BYTES) { _errors.emit("That file is over ${StandbyInfo.MAX_BYTES / 1024 / 1024} MB"); return@launch }
-                val resp = client.put("${hubHttp()}/api/standby") {
-                    header("X-File-Name", java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))
-                    setBody(object : OutgoingContent.ReadChannelContent() {
-                        override val contentType = ContentType.parse(type)
-                        override val contentLength = size
-                        override fun readFrom(): ByteReadChannel =
-                            (resolver.openInputStream(uri) ?: error("can't open file")).toByteReadChannel()
-                    })
-                }
-                if (!resp.status.isSuccess()) _errors.emit("Upload failed: ${resp.bodyAsText()}")
-                else _errors.emit("Standby screen updated on all TVs")
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                _errors.emit("Upload failed: ${e.message}")
-            } finally {
-                _uploading.value = false
-            }
-        }
-    }
-
-    override fun resetStandby() {
-        viewModelScope.launch {
-            runCatching { client.delete("${hubHttp()}/api/standby") }.onFailure { _errors.emit("Reset failed: ${it.message}") }
-        }
-    }
 
     override fun onCleared() {
         hub.stop()

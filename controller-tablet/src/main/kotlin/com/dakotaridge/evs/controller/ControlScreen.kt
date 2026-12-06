@@ -115,7 +115,6 @@ fun ControlScreen(
     schedulesOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     editing: MutableState<Boolean> = remember { mutableStateOf(false) },
     editTvInitially: String? = null,
-    standbyOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     compact: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
     videosOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     initialVideo: LibraryVideo? = null,
@@ -153,7 +152,7 @@ fun ControlScreen(
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 20.dp).fillMaxSize()) {
-            Header(state, actions, editing, schedulesOpen, standbyOpen, compact, scenesOpen, soundOpen, adminOpen, welcomeOpen) { selected = emptySet() }
+            Header(state, actions, editing, schedulesOpen, compact, scenesOpen, soundOpen, adminOpen, welcomeOpen) { selected = emptySet() }
             if (editing.value) {
                 EditBar(state, actions)
             } else {
@@ -228,7 +227,6 @@ fun ControlScreen(
         }
     }
     if (schedulesOpen.value) SchedulesDialog(state, actions) { schedulesOpen.value = false }
-    if (standbyOpen.value) StandbyDialog(state, actions) { standbyOpen.value = false }
     if (videosOpen.value) VideosDialog(state, { picked = it; pickedList = null; pickedDeck = null; videosOpen.value = false },
         { pickedList = it.id; picked = null; pickedDeck = null; videosOpen.value = false },
         { pickedDeck = it.id; picked = null; pickedList = null; videosOpen.value = false }) { videosOpen.value = false }
@@ -247,7 +245,7 @@ private class Sender(val source: MediaSource?, val loop: Boolean, val actions: C
 @Composable
 private fun Header(
     state: ControlUiState, actions: ControlActions, editing: MutableState<Boolean>,
-    schedulesOpen: MutableState<Boolean>, standbyOpen: MutableState<Boolean>, compact: MutableState<Boolean>,
+    schedulesOpen: MutableState<Boolean>, compact: MutableState<Boolean>,
     scenesOpen: MutableState<Boolean>, soundOpen: MutableState<Boolean>, adminOpen: MutableState<Boolean>,
     welcomeOpen: MutableState<Boolean>, clearSelection: () -> Unit,
 ) {
@@ -263,7 +261,6 @@ private fun Header(
             TextButton(onClick = { welcomeOpen.value = true }) { Text(if (state.welcomes.isEmpty()) "Welcome" else "Welcome (${state.welcomes.size})") }
             TextButton(onClick = { soundOpen.value = true }) { Text("Sound") }
             TextButton(onClick = { compact.value = !compact.value }) { Text(if (compact.value) "Large" else "Compact") }
-            TextButton(onClick = { standbyOpen.value = true }) { Text("Standby") }
             TextButton(onClick = { schedulesOpen.value = true }) { Text("Schedule") }
             TextButton(onClick = { editing.value = true; clearSelection() }) { Text("Edit layout") }
             TextButton(onClick = { adminOpen.value = true }) { Text("Admin") }
@@ -656,49 +653,6 @@ internal fun formatSize(bytes: Long): String = when {
     bytes < 1_000 -> "$bytes B"
     bytes < 1_000_000 -> "${(bytes + 500) / 1_000} KB"
     else -> "%.1f MB".format(bytes / 1_000_000.0)
-}
-
-/** The company logo/video every TV shows when nothing is playing. */
-@Composable
-private fun StandbyDialog(state: ControlUiState, actions: ControlActions, onClose: () -> Unit) {
-    val standby = state.standby
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(actions::uploadStandby) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier.width(640.dp),
-        title = { Text("Standby screen") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Every TV shows this when nothing is playing: a logo image, or a short looping video.",
-                    style = MaterialTheme.typography.bodyLarge, color = EvsColors.muted)
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(EvsColors.screenDark, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val logo = state.standbyImage
-                    when {
-                        logo != null -> Image(logo, "Standby screen", Modifier.standbyLogo(logo), contentScale = ContentScale.Fit)
-                        standby != null -> Text("Looping video: ${standby.fileName}", color = EvsColors.muted)
-                        else -> Text("Default (EVS Player)", color = EvsColors.muted)
-                    }
-                }
-                Text(
-                    when {
-                        state.uploading -> "Uploading…"
-                        standby == null -> "Using the default screen"
-                        else -> "${standby.fileName} · ${standby.kind.name.lowercase()} · ${formatSize(standby.sizeBytes)}"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !state.uploading, onClick = { pick.launch(arrayOf("image/*", "video/*")) }) { Text("Upload logo or video…") }
-                    if (standby != null) OutlinedButton(enabled = !state.uploading, onClick = { actions.resetStandby() }) { Text("Use default") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-    )
 }
 
 /**

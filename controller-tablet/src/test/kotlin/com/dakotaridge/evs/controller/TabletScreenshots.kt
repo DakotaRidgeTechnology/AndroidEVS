@@ -40,8 +40,6 @@ class TabletScreenshots {
         override fun arrange(zone: String?, tvIds: List<String>) {}
         override fun forget(tvId: String) {}
         override fun identify(tvId: String) {}
-        override fun uploadStandby(uri: Uri) {}
-        override fun resetStandby() {}
         override fun setHubAddress(url: String?) {}
         override fun setPower(target: Target, on: Boolean) {}
         override fun setSchedules(schedules: List<com.dakotaridge.evs.protocol.PowerSchedule>) {}
@@ -70,7 +68,7 @@ class TabletScreenshots {
         compose.setContent {
             EvsTheme {
                 ControlScreen(state, noActions, mutableStateOf(input), initialSelected = selected, openMenuFor = menuFor, schedulesOpen = mutableStateOf(schedules),
-                    editing = mutableStateOf(editing), editTvInitially = editTv, standbyOpen = mutableStateOf(standby), compact = mutableStateOf(compact),
+                    editing = mutableStateOf(editing), editTvInitially = editTv, compact = mutableStateOf(compact),
                     videosOpen = mutableStateOf(videos), initialVideo = video, scenesOpen = mutableStateOf(scenes), soundOpen = mutableStateOf(sound))
             }
         }
@@ -109,7 +107,6 @@ class TabletScreenshots {
 
     @Test fun editTv() = shot("tablet-7-edit-tv", edited, editing = true, editTv = "new")
 
-    @Test fun standbyScreen() = shot("tablet-8-standby-screen", connected, standby = true)
 
     @Test fun compactView() = shot("tablet-9-compact", connected, compact = true)
 
