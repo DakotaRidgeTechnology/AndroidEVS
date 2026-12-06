@@ -32,6 +32,7 @@ class StandbyStore(private val dir: File) {
             val sha = MessageDigest.getInstance("SHA-256")
             var size = 0L
             val buf = ByteArray(64 * 1024)
+            val head = java.io.ByteArrayOutputStream()
             tmp.outputStream().use { out ->
                 while (true) {
                     val n = body.readAvailable(buf, 0, buf.size)
@@ -39,10 +40,13 @@ class StandbyStore(private val dir: File) {
                     if (n == 0) continue
                     size += n
                     if (size > StandbyInfo.MAX_BYTES) throw Rejected("File is over ${StandbyInfo.MAX_BYTES / 1024 / 1024} MB")
+                    if (head.size() < 16) head.write(buf, 0, minOf(n, 16 - head.size()))
                     sha.update(buf, 0, n); out.write(buf, 0, n)
                 }
             }
             if (size == 0L) throw Rejected("Empty file")
+            // What the screens would show: a mislabelled file (an SVG called .png) would be a blank screen.
+            if (!looksLike(type, head.toByteArray())) throw Rejected("That file isn't a real ${type.substringAfter('/').uppercase()}: save it as PNG, JPEG or WebP (or MP4/WebM for video) and try again")
             val version = sha.digest().joinToString("") { "%02x".format(it) }.take(16)
             val info = StandbyInfo(version, kind, type, size, fileName.take(120).ifBlank { "standby" })
             tmp.renameTo(fileFor(info))
@@ -52,6 +56,19 @@ class StandbyStore(private val dir: File) {
             return info
         } finally {
             tmp.delete()
+        }
+    }
+
+    private fun looksLike(type: String, h: ByteArray): Boolean {
+        fun at(i: Int, vararg b: Int) = h.size >= i + b.size && b.indices.all { h[i + it] == b[it].toByte() }
+        fun ascii(i: Int, t: String) = at(i, *t.map { it.code }.toIntArray())
+        return when (type) {
+            "image/png" -> at(0, 0x89, 0x50, 0x4E, 0x47)
+            "image/jpeg" -> at(0, 0xFF, 0xD8, 0xFF)
+            "image/webp" -> ascii(0, "RIFF") && ascii(8, "WEBP")
+            "video/mp4" -> ascii(4, "ftyp")
+            "video/webm" -> at(0, 0x1A, 0x45, 0xDF, 0xA3)
+            else -> false
         }
     }
 

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -440,7 +441,7 @@ private fun Screen(tv: TvStatus, status: TileStatus, state: ControlUiState, comp
         TileStatus.STANDBY -> Box(Modifier.fillMaxSize().background(EvsColors.screenDark), contentAlignment = Alignment.Center) {
             val logo = state.standbyImage
             if (logo != null) {
-                Image(logo, "Standby screen", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Image(logo, "Standby screen", Modifier.standbyLogo(logo), contentScale = ContentScale.Fit)
             } else {
                 Text(if (state.standby?.kind?.name == "VIDEO") "Standby video" else "Standby screen",
                     style = MaterialTheme.typography.titleMedium, color = EvsColors.muted)
@@ -586,7 +587,7 @@ private fun StandbyDialog(state: ControlUiState, actions: ControlActions, onClos
                 ) {
                     val logo = state.standbyImage
                     when {
-                        logo != null -> Image(logo, "Standby screen", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        logo != null -> Image(logo, "Standby screen", Modifier.standbyLogo(logo), contentScale = ContentScale.Fit)
                         standby != null -> Text("Looping video: ${standby.fileName}", color = EvsColors.muted)
                         else -> Text("Default (EVS Player)", color = EvsColors.muted)
                     }
@@ -644,6 +645,14 @@ private fun VideosDialog(state: ControlUiState, onPick: (LibraryVideo) -> Unit, 
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
 }
+
+/**
+ * As the TVs show it: a 16:9 slide fills the screen; a logo sits in the middle with room
+ * around it (60% of the width, half the height at most).
+ */
+private fun Modifier.standbyLogo(logo: androidx.compose.ui.graphics.ImageBitmap): Modifier =
+    if (logo.height > 0 && logo.width.toFloat() / logo.height in 1.6f..1.9f) fillMaxSize()
+    else fillMaxWidth(0.6f).fillMaxHeight(0.5f)
 
 /** Set the hub address by hand when it can't be found automatically. */
 @Composable

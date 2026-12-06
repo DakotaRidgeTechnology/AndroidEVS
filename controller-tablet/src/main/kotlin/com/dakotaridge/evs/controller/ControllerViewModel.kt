@@ -191,7 +191,7 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
                 }
                 if ((size ?: 0) > StandbyInfo.MAX_BYTES) { _errors.emit("That file is over ${StandbyInfo.MAX_BYTES / 1024 / 1024} MB"); return@launch }
                 val resp = client.put("${hubHttp()}/api/standby") {
-                    header("X-File-Name", name)
+                    header("X-File-Name", java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))
                     setBody(object : OutgoingContent.ReadChannelContent() {
                         override val contentType = ContentType.parse(type)
                         override val contentLength = size

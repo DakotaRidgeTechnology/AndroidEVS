@@ -16,6 +16,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
@@ -46,7 +47,7 @@ class StandbyTest {
         val fleet = Fleet()
         application { hubModule(fleet, media, StandbyStore(dataDir)) }
         val client = createClient { install(WebSockets) }
-        val logo = ByteArray(300_000) { (it * 7).toByte() }
+        val logo = ByteArray(300_000) { (it * 7).toByte() }.also { byteArrayOf(-119, 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte()).copyInto(it) }
 
         client.webSocket("/ws") {
             send(Frame.Text(Message.TvConnect(TvHello("tv1", "sim", "1")).encode()))
@@ -61,10 +62,14 @@ class StandbyTest {
             assertEquals(StandbyInfo.Kind.IMAGE, info.kind)
             assertEquals(logo.size.toLong(), info.sizeBytes)
             assertEquals("acme-logo.png", info.fileName)
-            assertContentEquals(logo, client.get(info.path).bodyAsBytes())
+            val served = client.get(info.path)
+            assertContentEquals(logo, served.bodyAsBytes())
+            // Served as what it was uploaded as, never sniffed as something else.
+            assertEquals("image/png", served.headers[HttpHeaders.ContentType])
+            assertEquals("nosniff", served.headers["X-Content-Type-Options"])
 
             // Replacing it changes the version; the old URL is gone.
-            client.put("/api/standby") { contentType(ContentType.Video.MP4); setBody(ByteArray(1000) { 1 }) }
+            client.put("/api/standby") { contentType(ContentType.Video.MP4); setBody(ByteArray(1000) { 1 }.also { "ftyp".toByteArray().copyInto(it, 4) }) }
             val video = assertIs<Message.Standby>(next()).info!!
             assertEquals(StandbyInfo.Kind.VIDEO, video.kind)
             assertTrue(video.version != info.version)
@@ -86,7 +91,13 @@ class StandbyTest {
         assertTrue("PNG" in bad.bodyAsText())
         assertEquals(HttpStatusCode.BadRequest, client.put("/api/standby") { contentType(ContentType.Image.JPEG); setBody(ByteArray(0)) }.status)
 
-        client.put("/api/standby") { contentType(ContentType.Image.JPEG); setBody(ByteArray(10) { 3 }) }
+        // A file that isn't what it says (an SVG sent as a PNG) would be a blank screen: refused.
+        val svg = client.put("/api/standby") { contentType(ContentType.Image.PNG); setBody("<svg xmlns=\"http://www.w3.org/2000/svg\"/>") }
+        assertEquals(HttpStatusCode.BadRequest, svg.status)
+        assertTrue("isn't a real PNG" in svg.bodyAsText(), svg.bodyAsText())
+        assertNull(store.current)
+
+        client.put("/api/standby") { contentType(ContentType.Image.JPEG); setBody(byteArrayOf(-1, -40, -1, 3, 3, 3, 3, 3, 3, 3)) }
         val reloaded = StandbyStore(dataDir).current!!
         assertEquals("image/jpeg", reloaded.contentType)
         assertEquals(listOf("standby-${reloaded.version}", "standby.json"), dataDir.list()!!.filter { it.startsWith("standby") }.sorted())

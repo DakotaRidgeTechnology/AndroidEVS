@@ -15,6 +15,8 @@
   h2{font-size:1rem;margin:1.6rem 0 .6rem;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
   h2:first-child{margin-top:0}
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem;margin-bottom:1rem}
+  /* Phones: wide tables scroll sideways inside their card instead of spilling out. */
+  @media (max-width:760px){ .card{overflow-x:auto} header{flex-wrap:wrap} }
   button{font:inherit;border:0;border-radius:8px;padding:.5rem .9rem;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
   button.sec{background:#1e293b;color:var(--text)}
   button.bad{background:#7f1d1d}
@@ -39,7 +41,9 @@
   #toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:#1e293b;padding:.6rem 1rem;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none}
   #toast.show{opacity:1}
   .preview{display:flex;align-items:center;justify-content:center;height:9rem;border-radius:10px;border:1px solid var(--line);overflow:hidden}
+  .preview{aspect-ratio:16/9;height:auto;max-width:28rem}
   .preview img,.preview video{max-width:100%;max-height:100%}
+  .preview img.logo{max-width:60%;max-height:50%}
   .badge{display:inline-block;padding:.1rem .45rem;border-radius:999px;font-size:.75rem;background:#1e293b;color:var(--dim)}
   .badge.ok{background:#14532d;color:#bbf7d0}.badge.warn{background:#713f12;color:#fde68a}
   a{color:#93c5fd}
@@ -167,8 +171,9 @@
       <div class="dim" id="standbyInfo" style="margin-top:.4rem"></div>
     </div>
     <div>
-      <p class="dim">Shown on every screen when nothing is playing. A logo (PNG, JPEG or WebP) or a looping video
-      (MP4 or WebM), up to 500 MB. Best at 1920×1080.</p>
+      <p class="dim">Shown on every screen when nothing is playing: a logo (PNG, JPEG or WebP; a PNG with a
+      transparent background sits on the background colour), a full-screen 1920×1080 slide, or a looping video
+      (MP4 or WebM), up to 500 MB. Logos are shown in the middle with room around them; slides fill the screen.</p>
       <div class="row">
         <label class="sec" style="display:inline-block"><input type="file" id="standbyFile" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" class="hidden"><button class="sec" id="standbyPick">Upload…</button></label>
         <button class="bad" id="standbyClear">Remove</button>
@@ -179,8 +184,8 @@
   <h2>Colours</h2>
   <div class="card grid">
     <div>
-      <div class="row"><input type="color" id="accent"><span>Accent: buttons and highlights</span></div>
-      <div class="row" style="margin-top:.6rem"><input type="color" id="background"><span>Background: the guest page, and behind the logo on the screens</span></div>
+      <div class="row"><input type="color" id="accent"><span style="flex:1;min-width:0">Accent: buttons and highlights</span></div>
+      <div class="row" style="margin-top:.6rem"><input type="color" id="background"><span style="flex:1;min-width:0">Background: the guest page, and behind the logo on the screens</span></div>
       <div class="row" style="margin-top:.8rem"><button id="saveTheme">Save colours</button><button class="sec" id="resetTheme">Default colours</button></div>
     </div>
     <div class="preview" id="themePreview" style="flex-direction:column;gap:.5rem">
@@ -333,6 +338,7 @@
     b.onclick = function () {
       Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (x) { x.classList.toggle("on", x === b); });
       Array.prototype.forEach.call(document.querySelectorAll("[data-page]"), function (p) { p.classList.toggle("hidden", p.dataset.page !== b.dataset.tab); });
+      if (b.dataset.tab === "videos") drawLibrary();
       if (b.dataset.tab === "apps") $("appCheck").click();
       if (b.dataset.tab === "hub" && !hubPolling) $("hubCheck").click();
     };
@@ -584,7 +590,10 @@
     var p = $("standbyPreview"); p.textContent = ""; p.style.background = S.theme.background;
     if (S.standby) {
       var src = "/standby/" + S.standby.version;
-      p.appendChild(S.standby.kind === "video" ? h("video", { src: src, autoplay: "", muted: "", loop: "", playsinline: "" }) : h("img", { src: src, alt: "" }));
+      // As the screens show it: a 16:9 slide fills the frame, a logo sits in the middle.
+      var img = h("img", { src: src, alt: "" });
+      img.onload = function () { var r = img.naturalWidth / img.naturalHeight; if (!(img.naturalWidth >= 1280 && r >= 1.6 && r <= 1.9)) img.className = "logo"; };
+      p.appendChild(S.standby.kind === "video" ? h("video", { src: src, autoplay: "", muted: "", loop: "", playsinline: "" }) : img);
       $("standbyInfo").textContent = S.standby.fileName + " · " + Math.round(S.standby.sizeBytes / 1024) + " KB";
     } else { p.appendChild(h("span", { class: "dim", text: "Default: \"EVS Player\" text" })); $("standbyInfo").textContent = ""; }
     if (!themeTouched) { $("accent").value = S.theme.accent; $("background").value = S.theme.background; }

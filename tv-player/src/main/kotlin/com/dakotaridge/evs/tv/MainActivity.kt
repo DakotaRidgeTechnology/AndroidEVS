@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -256,15 +258,35 @@ private fun StandbyImage(file: File) {
     val bitmap by produceState<ImageBitmap?>(null, file) {
         value = withContext(Dispatchers.IO) { decodeForScreen(file)?.asImageBitmap() }
     }
-    bitmap?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+    bitmap?.let {
+        // A full-screen slide (16:9, HD or more) fills the screen; anything else is a logo,
+        // shown centred with room around it rather than blown up edge to edge.
+        val modifier = if (isFullScreenSlide(it.width, it.height)) Modifier.fillMaxSize()
+            else Modifier.fillMaxWidth(0.6f).fillMaxHeight(0.5f)
+        Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
+    }
 }
 
+internal fun isFullScreenSlide(w: Int, h: Int): Boolean = h > 0 && w >= 1280 && (w.toFloat() / h) in 1.6f..1.9f
+
+/** Decoded no bigger than the screen needs, and turned the right way up (phone photos). */
 private fun decodeForScreen(file: File, maxW: Int = 1920, maxH: Int = 1080): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     var sample = 1
     while (bounds.outWidth / (sample * 2) >= maxW || bounds.outHeight / (sample * 2) >= maxH) sample *= 2
-    return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val degrees = runCatching {
+        when (android.media.ExifInterface(file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    }.getOrDefault(0f)
+    if (degrees == 0f) return bitmap
+    val m = android.graphics.Matrix().apply { postRotate(degrees) }
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true).also { if (it !== bitmap) bitmap.recycle() }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)

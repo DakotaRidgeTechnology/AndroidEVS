@@ -171,6 +171,11 @@ class GuestShareTest {
         assertEquals(HttpStatusCode.Forbidden, toDesk.status)
         val library = client.post("$guestBase/guest/api/link") { header(HttpHeaders.Cookie, c); setBody("""{"zone":"perimeter","link":"hub:reel.mp4"}""") }
         assertEquals(HttpStatusCode.BadRequest, library.status)
+        // HDMI inputs and live streams only through /input, which checks the admin's choice.
+        for (link in listOf("hdmi 2", "hdmi", "reel.mp4")) {
+            val r = client.post("$guestBase/guest/api/link") { header(HttpHeaders.Cookie, c); setBody("""{"zone":"perimeter","link":"$link"}""") }
+            assertEquals(HttpStatusCode.BadRequest, r.status, link)
+        }
     }
 
     @Test

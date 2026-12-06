@@ -53,6 +53,8 @@ internal object GuestUploads {
         "image/webp" to ("webp" to 50 * MB), "image/heic" to ("heic" to 50 * MB),
     )
     const val KEEP_MS = 24 * 3600_000L
+    /** Space left free on the hub whatever guests upload. */
+    const val RESERVE = 2048 * MB
 
     /** Uploads older than a day go; guests' files aren't kept. */
     fun cleanUp(dir: File, now: Long = System.currentTimeMillis()) {
@@ -139,8 +141,10 @@ fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: 
         val req = runCatching { json.decodeFromString(ShareRequest.serializer(), call.receiveText()) }.getOrNull()
             ?: return@post call.reply(HttpStatusCode.BadRequest, "Bad request")
         val target = fleet.guestTarget(req.zone, req.tv) ?: return@post call.reply(HttpStatusCode.Forbidden, "Guests can't share to that screen")
-        // Guests share links from the internet, never files from the hub's library.
-        val source = ContentParser.parse(req.link ?: "")?.takeUnless { it is MediaSource.HubFile }
+        // Guests share links from the internet: never the hub's files, or an HDMI input or
+        // live stream by name (inputs go through /input, which checks the admin's choice).
+        val source = ContentParser.parse(req.link ?: "")
+            ?.takeIf { it is MediaSource.YouTube || it is MediaSource.StreamUrl || it is MediaSource.WebPage }
             ?: return@post call.reply(HttpStatusCode.BadRequest, "Paste a YouTube, video or web link (starting with https://)")
         call.send(fleet, target, source, loop = false)
     }
@@ -184,13 +188,20 @@ fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: 
         }
         uploads.mkdirs()
         GuestUploads.cleanUp(uploads)
+        // Guests' files are kept a day: never let them fill the hub (2 GB stays free).
+        val room = uploads.usableSpace - GuestUploads.RESERVE
+        if (room < (call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 1))
+            return@put call.reply(HttpStatusCode.InsufficientStorage, "The hub is out of space for uploads right now")
+        val limit = minOf(max, room)
         val id = ByteArray(9).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         val file = File(uploads, "$id.$ext")
         val part = File(uploads, "$id.part")
         try {
-            part.outputStream().use { out -> LimitedOutput(out, max).use { call.receiveChannel().copyTo(it) } }
+            part.outputStream().use { out -> LimitedOutput(out, limit).use { call.receiveChannel().copyTo(it) } }
         } catch (e: LimitedOutput.TooBig) {
-            part.delete(); return@put call.reply(HttpStatusCode.PayloadTooLarge, "That file is too big (limit ${max / (1024 * 1024)} MB)")
+            part.delete()
+            return@put if (limit < max) call.reply(HttpStatusCode.InsufficientStorage, "The hub is out of space for uploads right now")
+            else call.reply(HttpStatusCode.PayloadTooLarge, "That file is too big (limit ${max / (1024 * 1024)} MB)")
         } catch (e: Exception) {
             part.delete(); throw e
         }

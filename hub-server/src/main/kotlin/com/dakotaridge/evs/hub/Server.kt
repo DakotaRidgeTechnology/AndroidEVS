@@ -151,7 +151,7 @@ fun Application.hubModule(
 
     routing {
         get("/health") { call.respondText("ok") }
-        get("/") { call.respondText(guestPageHtml(publicHost, standby.current?.path, fleet.theme), ContentType.Text.Html) }
+        get("/") { call.respondText(guestPageHtml(publicHost, standby.current?.takeIf { it.kind == StandbyInfo.Kind.IMAGE }?.path, fleet.theme), ContentType.Text.Html) }
         get("/api/fleet") {
             call.respondText(
                 EvsJson.encodeToString(ListSerializer(TvStatus.serializer()), fleet.snapshot()),
@@ -180,7 +180,8 @@ fun Application.hubModule(
         // original file name in X-File-Name. Served at a versioned path for caching.
         put("/api/standby") {
             val type = call.request.headers[HttpHeaders.ContentType] ?: ""
-            val name = call.request.headers["X-File-Name"] ?: "standby"
+            // URL-encoded by the tablet and the admin page (headers are ASCII only).
+            val name = call.request.headers["X-File-Name"]?.let { runCatching { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.getOrDefault(it) } ?: "standby"
             try {
                 val info = standby.save(type, name, call.receiveChannel())
                 fleet.standby = info
@@ -198,7 +199,10 @@ fun Application.hubModule(
             val info = standby.current?.takeIf { it.version == call.parameters["version"] }
                 ?: return@get call.respond(HttpStatusCode.NotFound)
             call.response.header(HttpHeaders.CacheControl, "public, max-age=31536000, immutable")
-            call.respondFile(standby.fileFor(info))
+            // The type it was uploaded as, and no guessing: it is only ever shown as that.
+            call.response.header("X-Content-Type-Options", "nosniff")
+            val file = standby.fileFor(info)
+            call.respond<io.ktor.server.http.content.LocalFileContent>(io.ktor.server.http.content.LocalFileContent(file, ContentType.parse(info.contentType)))
         }
         // Guest sharing, for scripts and before the tablet: the current code, a new code,
         // and which zones guests may share to (POST /api/zones/perimeter/guests?on=false).
