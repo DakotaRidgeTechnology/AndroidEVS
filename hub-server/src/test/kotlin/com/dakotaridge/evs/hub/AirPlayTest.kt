@@ -60,6 +60,22 @@ class AirPlayTest {
         assertTrue(a.active().isEmpty())
     }
 
+    @Test
+    fun aPhoneCountsOnlyWhileConnectedToTheReceiver() {
+        val dir = Files.createTempDirectory("net").toFile()
+        val head = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+        val spec = AirPlay().specs(listOf("perimeter" to "Perimeter"), "1234")[0]   // port 7000 = 1B58
+        fun tcp(vararg rows: String) = File(dir, "tcp").writeText(head + rows.joinToString("\n") + "\n")
+        val listen = "   0: 00000000:1B58 00000000:0000 0A 00000000:00000000 00:00000000 00000000   999        0 1 1"
+        val phone = "   1: 0A0000AC:1B59 6E00000A:C350 01 00000000:00000000 00:00000000 00000000   999        0 2 1"
+        val local = "   2: 0100007F:1B58 0100007F:D000 01 00000000:00000000 00:00000000 00000000   999        0 3 1"
+        val other = "   3: 0A0000AC:22B8 6E00000A:C350 01 00000000:00000000 00:00000000 00000000   999        0 4 1"
+        tcp(listen, phone)
+        assertTrue(AirPlay().hasClient(spec, dir), "phone connected to the receiver's port + 1")
+        tcp(listen, local, other)
+        assertTrue(!AirPlay().hasClient(spec, dir), "listening, loopback and other ports don't count")
+    }
+
     private class Tv : Peer {
         val got = mutableListOf<Message>()
         override fun send(message: Message) { got += message }

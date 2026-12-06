@@ -71,7 +71,10 @@ fun Application.hubModule(
     // AirPlay receivers follow the zones open to guests and the code; a phone that starts
     // mirroring takes its zone's screens.
     if (airplayOn) {
-        val shows = AirPlayShows(fleet, relay!!::isLive)
+        // Live: the stream is on the relay and a phone is still connected to the receiver.
+        val shows = AirPlayShows(fleet, { spec ->
+            relay!!.isLive(spec.path) && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { airplay!!.hasClient(spec) }
+        })
         launch {
             while (true) {
                 runCatching {

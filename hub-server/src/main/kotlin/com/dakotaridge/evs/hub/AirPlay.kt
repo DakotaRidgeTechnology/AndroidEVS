@@ -99,6 +99,27 @@ class AirPlay(
     @Synchronized
     fun active(): List<Spec> = running.values.map { it.spec }
 
+    /**
+     * Is a phone connected to [spec]'s receiver (an established TCP connection to one of its
+     * ports, from another machine)? The relay alone can't tell: when a phone stops mirroring,
+     * UxPlay can keep its stream to the relay open, frozen on the last picture.
+     */
+    fun hasClient(spec: Spec, procNet: File = File("/proc/net")): Boolean {
+        val ports = (spec.port..spec.port + 2).toSet()
+        val loopback = setOf("0100007F", "00000000000000000000000001000000", "0000000000000000FFFF00000100007F")
+        return listOf("tcp", "tcp6").any { name ->
+            val f = File(procNet, name)
+            if (!f.canRead()) return@any false
+            f.readLines().drop(1).any { line ->
+                val c = line.trim().split(Regex("\\s+"))
+                if (c.size < 4 || c[3] != "01") return@any false               // 01 = ESTABLISHED
+                val local = c[1].substringAfterLast(':').toIntOrNull(16)
+                val remote = c[2].substringBeforeLast(':').uppercase()
+                local in ports && remote !in loopback
+            }
+        }
+    }
+
     @Synchronized
     fun stopAll() = apply(emptyList())
 
@@ -117,7 +138,7 @@ class AirPlay(
  * Puts a zone's AirPlay stream on its screens when a phone starts mirroring, and takes it
  * off when the mirroring has stopped for [graceMs].
  */
-class AirPlayShows(private val fleet: Fleet, private val isLive: suspend (String) -> Boolean, private val graceMs: Long = 4_000) {
+class AirPlayShows(private val fleet: Fleet, private val isLive: suspend (AirPlay.Spec) -> Boolean, private val graceMs: Long = 4_000) {
     private val log = LoggerFactory.getLogger("evs-airplay")
     private class State { var shown = false; var notLiveSince = 0L }
     private val states = HashMap<String, State>()
@@ -127,7 +148,7 @@ class AirPlayShows(private val fleet: Fleet, private val isLive: suspend (String
         for (spec in active) {
             val st = states.getOrPut(spec.zoneId) { State() }
             val source = com.dakotaridge.evs.protocol.MediaSource.LiveStream(spec.path, title = "AirPlay")
-            if (isLive(spec.path)) {
+            if (isLive(spec)) {
                 st.notLiveSince = 0
                 if (!st.shown) {
                     val err = fleet.handleControl(com.dakotaridge.evs.protocol.Message.SendContent(
