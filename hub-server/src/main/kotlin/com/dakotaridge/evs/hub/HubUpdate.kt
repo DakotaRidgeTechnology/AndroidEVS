@@ -87,7 +87,7 @@ class HubUpdate(
             val r = get("$api/repos/$repo/compare/$commit...${URLEncoder.encode(branch, "UTF-8")}")
             when (r.statusCode()) {
                 200 -> {}
-                403, 429 -> error("GitHub's limit for checks without a token: try again in an hour")
+                403, 429 -> error("GitHub's hourly limit for checks is used up, so the list of changes can't be shown for now")
                 404 -> error("GitHub doesn't have this hub's branch ($branch) or version")
                 else -> error("GitHub answered ${r.statusCode()}")
             }
