@@ -256,7 +256,7 @@
       else if (k.indexOf("on") === 0) e[k] = attrs[k];
       else e.setAttribute(k, attrs[k]);
     });
-    (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+    (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
     return e;
   }
   function toast(t) { var e = $("toast"); e.textContent = t; e.className = "show"; setTimeout(function () { e.className = ""; }, 2500); }
