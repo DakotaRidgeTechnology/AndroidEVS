@@ -42,6 +42,8 @@
   .preview img,.preview video{max-width:100%;max-height:100%}
   .badge{display:inline-block;padding:.1rem .45rem;border-radius:999px;font-size:.75rem;background:#1e293b;color:var(--dim)}
   .badge.ok{background:#14532d;color:#bbf7d0}.badge.warn{background:#713f12;color:#fde68a}
+  a{color:#93c5fd}
+  input[type=file]{max-width:100%;min-width:0}
   .center{max-width:24rem;margin:12vh auto}
   .center input{width:100%;margin:.4rem 0}
 </style></head>
@@ -86,24 +88,23 @@
       <button class="sec" id="allOn">All displays on</button>
       <button class="sec" id="allOff">All displays off</button>
       <span style="flex:1"></span>
-      <button id="provAll">Update / re-provision all online screens</button>
+      <button id="provAll">Update all online screens</button>
     </div>
-    <p class="dim">Re-provisioning installs the hub's copy of the player and re-applies kiosk mode, settings, HDMI-CEC and
-    de-bloat. A screen added for the first time is set up from a computer with <code>tools/provision-tv.sh</code>
-    (it needs developer access turned on, see README).</p>
+    <p class="dim">Updating a screen installs the hub's copy of the TV player and re-applies its settings (kiosk mode,
+    HDMI-CEC, de-bloat). The screen goes blank for a few seconds. To add a new screen, set it up once from a computer
+    with <code>tools/provision-tv.sh</code> (see the README).</p>
   </div>
   <div class="card" id="hdmiCard">
     <strong>HDMI inputs</strong>
-    <p class="dim">USB HDMI capture cards plugged into the hub (the HDMI can come from a cable, an extender or a pair of
-    AV-over-network bridges). Each screen in the zone plays the same stream, in step, with its sound. From the tablet:
-    type <code>hdmi</code> or <code>hdmi 2</code>.</p>
+    <p class="dim">Capture cards plugged into the hub's USB ports. An input plays on every screen in a zone, in step and
+    with its sound. From the tablet, type <code>hdmi</code> or <code>hdmi 2</code>.</p>
     <table>
       <thead><tr><th></th><th>Name</th><th>Card</th><th>Showing on</th><th title="Guests can put this input on the screens of zones open to guests, from the guest page">Guests</th><th></th></tr></thead>
       <tbody id="hdmiRows"></tbody>
     </table>
   </div>
   <div id="provCard" class="card hidden">
-    <div class="row"><strong id="provTitle">Provisioning</strong><span id="provState" class="badge"></span></div>
+    <div class="row"><strong id="provTitle">Updating screens</strong><span id="provState" class="badge"></span></div>
     <pre id="provLog" style="margin-top:.6rem"></pre>
   </div>
 </section>
@@ -112,7 +113,7 @@
   <h2>Guest sharing</h2>
   <div class="card grid">
     <div>
-      <div class="dim">Today's code (on the screens)</div>
+      <div class="dim">Today's guest code (shown on the screens)</div>
       <div class="code" id="code">----</div>
       <button class="sec small" id="rotate">New code now</button>
     </div>
@@ -132,7 +133,7 @@
     <div class="row" style="margin-top:.8rem">
       <input id="newZone" placeholder="New zone name"><button class="sec" id="addZone">Add zone</button>
     </div>
-    <p class="dim">Deleting a zone leaves its screens unassigned and drops its display schedule.</p>
+    <p class="dim">Deleting a zone leaves its screens unassigned and removes its display schedule.</p>
   </div>
 </section>
 
@@ -144,8 +145,8 @@
       <div class="dim" id="standbyInfo" style="margin-top:.4rem"></div>
     </div>
     <div>
-      <p class="dim">Shown on every screen when nothing is playing: a logo (PNG, JPEG, WebP) or a looping video
-      (MP4, WebM), up to 500 MB. 1920×1080 is ideal.</p>
+      <p class="dim">Shown on every screen when nothing is playing. A logo (PNG, JPEG or WebP) or a looping video
+      (MP4 or WebM), up to 500 MB. Best at 1920×1080.</p>
       <div class="row">
         <label class="sec" style="display:inline-block"><input type="file" id="standbyFile" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" class="hidden"><button class="sec" id="standbyPick">Upload…</button></label>
         <button class="bad" id="standbyClear">Remove</button>
@@ -157,7 +158,7 @@
   <div class="card grid">
     <div>
       <div class="row"><input type="color" id="accent"><span>Accent: buttons and highlights</span></div>
-      <div class="row" style="margin-top:.6rem"><input type="color" id="background"><span>Background: guest page, and behind the logo on the screens</span></div>
+      <div class="row" style="margin-top:.6rem"><input type="color" id="background"><span>Background: the guest page, and behind the logo on the screens</span></div>
       <div class="row" style="margin-top:.8rem"><button id="saveTheme">Save colours</button><button class="sec" id="resetTheme">Default colours</button></div>
     </div>
     <div class="preview" id="themePreview" style="flex-direction:column;gap:.5rem">
@@ -168,31 +169,34 @@
 </section>
 
 <section data-page="apps" class="hidden">
-  <h2>Apps</h2>
+  <h2>Screen and tablet apps</h2>
   <div class="card">
+    <p class="dim" style="margin-top:0">The TV player and the tablet app. The hub keeps a copy of each and installs it
+    on the screens. The hub's own software updates on the <a href="#" id="toHubTab">Hub</a> tab.</p>
     <div class="grid">
-      <div><div class="dim">On the hub</div><div id="appInstalled">–</div></div>
-      <div><div class="dim">Latest on GitHub</div><div id="appLatest">not checked</div></div>
+      <div><div class="dim">Copy on the hub</div><div id="appInstalled">–</div></div>
+      <div><div class="dim">Newest release</div><div id="appLatest">Not checked yet</div></div>
     </div>
     <div class="row" style="margin-top:.8rem">
       <button class="sec" id="appCheck">Check for updates</button>
-      <button id="appUpdate">Download update</button>
+      <button id="appUpdate" class="hidden">Download it to the hub</button>
       <button id="appUpdateTvs" class="hidden">Install on all online screens</button>
     </div>
     <div id="appMsg" class="msg"></div>
   </div>
   <div class="grid">
     <div class="card">
-      <strong>GitHub token (optional)</strong>
-      <p class="dim">Not needed while the repository is public. Only if it becomes private (or GitHub's limit of 60 checks an
-      hour gets in the way): Settings → Developer settings → Fine-grained tokens, repository
-      <em>DakotaRidgeTechnology/AndroidEVS</em> only, <em>Contents: Read-only</em>. Save an empty box to remove it.</p>
+      <strong>GitHub access token (optional)</strong>
+      <p class="dim">Only needed if the repository becomes private, or if checks hit GitHub's limit of 60 an hour.
+      To make one, on GitHub: Settings → Developer settings → Fine-grained tokens, for the repository
+      <em>DakotaRidgeTechnology/AndroidEVS</em> only, with <em>Contents: Read-only</em>. To remove it, save an empty box.</p>
       <div class="row"><input id="token" type="password" placeholder="github_pat_…" style="flex:1"><button class="sec" id="saveToken">Save</button></div>
       <div id="tokenState" class="dim" style="margin-top:.4rem"></div>
     </div>
     <div class="card">
-      <strong>Upload an APK by hand</strong>
-      <p class="dim">Instead of GitHub: a signed <code>tv-player.apk</code> or <code>controller-tablet.apk</code>.</p>
+      <strong>Upload an app file</strong>
+      <p class="dim">If the hub can't reach GitHub: upload a signed <code>tv-player.apk</code> or
+      <code>controller-tablet.apk</code> instead.</p>
       <div class="row">
         <select id="uploadWhich"><option value="player">TV player</option><option value="tablet">Tablet app</option></select>
         <input type="file" id="apkFile" accept=".apk,application/vnd.android.package-archive">
@@ -200,9 +204,10 @@
       <div id="uploadMsg" class="msg"></div>
     </div>
     <div class="card">
-      <strong>Tablet app</strong>
-      <p class="dim">On the tablet's browser, open <a id="tabletLink" href="/apps/controller-tablet.apk">/apps/controller-tablet.apk</a>
-      on this hub and install it (allow installs from the browser once). Or with adb: README.</p>
+      <strong>Install the tablet app</strong>
+      <p class="dim">In the tablet's browser, open <a id="tabletLink" href="/apps/controller-tablet.apk">/apps/controller-tablet.apk</a>
+      on this hub and install it. The first time, Android asks you to allow installs from the browser. Updates after
+      that: the tablet's <em>Update app</em> button.</p>
     </div>
   </div>
 </section>
@@ -215,8 +220,8 @@
   </div>
   <div class="card">
     <strong>Update the hub</strong>
-    <p class="dim">Gets the newest hub from GitHub and installs it (a few minutes). Settings and data are kept. The hub
-    restarts at the end: the screens keep showing what they show and reconnect by themselves.</p>
+    <p class="dim">Gets the newest hub software from GitHub and installs it. This takes a few minutes; settings and data
+    are kept. The hub restarts at the end, and the screens reconnect by themselves.</p>
     <div class="row">
       <button class="sec" id="hubCheck">Check for updates</button>
       <button id="hubUpdate" class="hidden">Update the hub</button>
@@ -224,9 +229,8 @@
     <div id="hubMsg" class="msg"></div>
     <ul id="hubChanges" class="dim" style="margin:.5rem 0 0;padding-left:1.2rem"></ul>
     <pre id="hubLog" class="hidden" style="max-height:18rem;overflow:auto;background:#0b1120;color:#cbd5e1;padding:.6rem;border-radius:6px;font-size:.8rem;white-space:pre-wrap"></pre>
-    <p class="dim" style="margin-top:.8rem">By hand on the hub: <code>sudo /opt/evs-hub/hub-update.sh</code> (or
-    <code>cd ~/androidevs &amp;&amp; git pull &amp;&amp; sudo tools/install-hub.sh</code>). Backups:
-    <code>sudo /opt/evs-hub/hub-backup.sh</code> (also nightly).</p>
+    <p class="dim" style="margin-top:.8rem">From a terminal on the hub: <code>sudo /opt/evs-hub/hub-update.sh</code>.
+    Backups run every night; to make one now: <code>sudo /opt/evs-hub/hub-backup.sh</code>.</p>
   </div>
   <div class="card">
     <strong>Admin password</strong>
@@ -331,8 +335,8 @@
     api("GET", "hdmi").then(function (r) {
       if (hdmiEditing) return;
       var body = $("hdmiRows"); body.textContent = "";
-      if (!r.available) { body.appendChild(h("tr", {}, [h("td", { colspan: 5, class: "dim", text: "Off on this hub (needs the relay and GStreamer: run install-hub.sh)." })])); return; }
-      if (!r.inputs.length) { body.appendChild(h("tr", {}, [h("td", { colspan: 5, class: "dim", text: "No capture card found. Plug one into the hub's USB (a USB 3 port for 1080p60 cards)." })])); return; }
+      if (!r.available) { body.appendChild(h("tr", {}, [h("td", { colspan: 5, class: "dim", text: "Off on this hub: it needs the relay and GStreamer (run tools/install-hub.sh)." })])); return; }
+      if (!r.inputs.length) { body.appendChild(h("tr", {}, [h("td", { colspan: 5, class: "dim", text: "No capture card found. Plug one into a USB port on the hub (a USB 3 port for 1080p60 cards)." })])); return; }
       r.inputs.forEach(function (i) {
         var name = h("input", { value: i.name });
         name.onfocus = function () { hdmiEditing = true; };
@@ -379,7 +383,7 @@
       var actions = h("div", { class: "row" }, [
         h("button", { class: "sec small", text: "Identify", onclick: function () { api("POST", "tv/identify", { id: t.id }).then(done("Showing its name for 10 s")); } }),
         h("button", { class: "sec small", text: t.displayOn ? "Display off" : "Display on", onclick: function () { api("POST", "power", { tv: t.id, on: !t.displayOn }).then(done()); } }),
-        h("button", { class: "sec small", text: "Re-provision", onclick: function () { provision([t.id]); } }),
+        h("button", { class: "sec small", text: "Update", onclick: function () { provision([t.id]); } }),
         h("button", { class: "bad small", text: "Forget", onclick: function () {
           if (confirm("Forget " + t.name + "? If it's still plugged in it comes back as a new, unassigned screen.")) api("POST", "tv/forget", { id: t.id }).then(done("Forgotten"));
         } }),
@@ -406,7 +410,7 @@
   $("provAll").onclick = function () {
     var ids = S.tvs.filter(function (t) { return t.online; }).map(function (t) { return t.id; });
     if (!ids.length) return toast("No screens online");
-    if (confirm("Update and re-provision " + ids.length + " screen(s), one after another? Each blanks for a few seconds.")) provision(ids);
+    if (confirm("Update " + ids.length + (ids.length === 1 ? " screen" : " screens") + ", one after another? Each goes blank for a few seconds.")) provision(ids);
   };
   $("allOn").onclick = function () { api("POST", "power", { on: true }).then(done("Displays on")); };
   $("allOff").onclick = function () { api("POST", "power", { on: false }).then(done("Displays off")); };
@@ -417,7 +421,7 @@
     api("GET", "provision").then(function (j) {
       if (!j.startedAt) return;
       $("provCard").classList.remove("hidden");
-      $("provTitle").textContent = j.running ? "Provisioning " + (j.current || "") : "Last provisioning run";
+      $("provTitle").textContent = j.running ? "Updating " + (j.current || "") : "Last screen update";
       var failed = (j.results || []).filter(function (r) { return !r.ok; }).map(function (r) { return r.name; });
       $("provState").textContent = j.running ? "running" + (j.waiting.length ? ", " + j.waiting.length + " waiting" : "")
         : failed.length ? "problems: " + failed.join(", ") : "all OK";
@@ -503,20 +507,29 @@
   $("standbyClear").onclick = function () { if (confirm("Remove the standby logo/video?")) api("DELETE", "standby").then(done("Removed")); };
 
   // ---- apps ----
+  // "Build a54bc15, Dec 5, 4:11 PM"
+  function build(id, at) {
+    if (!id) return null;
+    var t = at ? new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    return "Build " + id.slice(0, 7) + (t ? ", " + t : "");
+  }
   function drawApps(a, latest) {
-    $("appInstalled").textContent = a.installed ? a.installed.slice(0, 12) + (a.installedAt ? " · " + new Date(a.installedAt).toLocaleString() : "") : "none yet";
-    $("tokenState").textContent = a.hasToken ? "A token is saved." : "No token (fine for a public repository).";
+    $("appInstalled").textContent = build(a.installed, a.installedAt) || "None yet";
+    $("tokenState").textContent = a.hasToken ? "A token is saved." : "No token saved.";
     if (latest) {
-      $("appLatest").textContent = a.latest ? a.latest.slice(0, 12) + (a.latestDate ? " · " + new Date(a.latestDate).toLocaleString() : "") : "–";
-      if (a.error) msg("appMsg", a.error, "err"); else msg("appMsg", a.updateAvailable ? "An update is available" : "Up to date", a.updateAvailable ? "" : "ok");
+      $("appLatest").textContent = build(a.latest, a.latestDate) || "–";
+      $("appUpdate").classList.toggle("hidden", !a.updateAvailable);
+      if (a.error) msg("appMsg", a.error, "err");
+      else msg("appMsg", a.updateAvailable ? "A newer version is available." : "The hub has the newest apps.", a.updateAvailable ? "" : "ok");
     }
   }
-  $("appCheck").onclick = function () { msg("appMsg", "Asking GitHub…"); api("GET", "apps/check").then(function (a) { drawApps(a, true); }); };
+  $("toHubTab").onclick = function (e) { e.preventDefault(); document.querySelector('nav button[data-tab=hub]').click(); };
+  $("appCheck").onclick = function () { msg("appMsg", "Checking GitHub…"); api("GET", "apps/check").then(function (a) { drawApps(a, true); }); };
   $("appUpdate").onclick = function () {
-    msg("appMsg", "Downloading (a minute or two)…");
+    msg("appMsg", "Downloading… (a minute or two)");
     api("POST", "apps/update").then(function (a) {
       drawApps(a, true);
-      if (!a.error) { msg("appMsg", "Downloaded. Install it on the screens:", "ok"); $("appUpdateTvs").classList.remove("hidden"); }
+      if (!a.error) { msg("appMsg", "Downloaded. Now install it on the screens:", "ok"); $("appUpdate").classList.add("hidden"); $("appUpdateTvs").classList.remove("hidden"); }
     });
   };
   $("appUpdateTvs").onclick = function () { $("provAll").click(); document.querySelector('nav button[data-tab=screens]').click(); };
@@ -526,7 +539,7 @@
     msg("uploadMsg", "Uploading…");
     api("PUT", "apps/upload?which=" + $("uploadWhich").value, f, true, { "Content-Type": "application/octet-stream" }).then(function (r) {
       $("apkFile").value = "";
-      if (r.ok) { msg("uploadMsg", "Saved on the hub", "ok"); refresh(); } else msg("uploadMsg", r.message, "err");
+      if (r.ok) { msg("uploadMsg", "Saved on the hub. Install it from the Screens tab.", "ok"); refresh(); } else msg("uploadMsg", r.message, "err");
     });
   };
 
@@ -541,7 +554,7 @@
     if (u.ok === false) { msg("hubMsg", u.message, "err"); return; }
     var ul = $("hubChanges"); ul.innerHTML = "";
     $("hubUpdate").classList.add("hidden");
-    if (!u.available) { msg("hubMsg", "This hub doesn't have the updater yet: run install-hub.sh on the hub once (by hand).", "err"); return; }
+    if (!u.available) { msg("hubMsg", "This hub can't update itself yet: run tools/install-hub.sh on the hub once, from a terminal.", "err"); return; }
     if (u.running) { msg("hubMsg", "Updating…"); showLog(u.log); return; }
     if (u.error) { msg("hubMsg", u.error, "err"); }
     else if (checked && u.behind === 0) msg("hubMsg", "Up to date (" + (u.branch || "") + " " + (u.commit || "").slice(0, 7) + ")", "ok");
@@ -555,7 +568,7 @@
   }
   function showLog(t) { var p = $("hubLog"); if (!t) return; p.classList.remove("hidden"); p.textContent = t; p.scrollTop = p.scrollHeight; }
   $("hubCheck").onclick = function () {
-    msg("hubMsg", "Asking GitHub…"); $("hubLog").classList.add("hidden");
+    msg("hubMsg", "Checking GitHub…"); $("hubLog").classList.add("hidden");
     api("GET", "hub/check").then(function (u) { drawHubUpdate(u, true); }).catch(function () { msg("hubMsg", "Couldn't reach the hub", "err"); });
   };
   $("hubUpdate").onclick = function () {
