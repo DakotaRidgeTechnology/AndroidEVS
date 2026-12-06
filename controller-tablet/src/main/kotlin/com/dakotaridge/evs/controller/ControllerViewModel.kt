@@ -85,6 +85,41 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
         }.getOrNull()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    // ---- updating this app from the hub ----
+    private val updater = AppUpdater(app) { hubHttp() }
+    private val _update = MutableStateFlow<AppUpdateOffer?>(null)
+
+    private suspend fun checkForUpdate() {
+        if (_update.value?.busy == true) return
+        runCatching { updater.check() }.onSuccess { code -> _update.value = code?.let { AppUpdateOffer(it) } }
+    }
+
+    init {
+        // On every (re)connection to the hub, and every half hour.
+        viewModelScope.launch { connected.collect { if (it) checkForUpdate() } }
+        viewModelScope.launch { while (true) { kotlinx.coroutines.delay(30 * 60_000L); if (connected.value) checkForUpdate() } }
+    }
+
+    override fun updateApp() {
+        val offer = _update.value ?: return
+        if (offer.busy) return
+        if (!updater.mayInstall()) {
+            _errors.tryEmit("Allow \"Install unknown apps\" for EVS Control, then tap Update app again")
+            updater.askToMayInstall()
+            return
+        }
+        viewModelScope.launch {
+            _update.value = offer.copy(busy = true)
+            runCatching { updater.install() }
+                .onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    _errors.emit("Update failed: ${e.message}")
+                }
+            // Android takes it from here (its Install screen); the app restarts when it's done.
+            _update.value = offer.copy(busy = false)
+        }
+    }
+
     private val _uploading = MutableStateFlow(false)
     val uploading: StateFlow<Boolean> = _uploading
 
@@ -99,9 +134,9 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
 
     val uiState: StateFlow<ControlUiState> = combine(
         combine(connected, connectionError, fleet, ::Triple),
-        standby, uploading, schedules, combine(zones, standbyImage, ::Pair),
-    ) { (c, err, f), sb, up, sch, (z, img) ->
-        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, z, img)
+        standby, uploading, schedules, combine(zones, standbyImage, _update, ::Triple),
+    ) { (c, err, f), sb, up, sch, (z, img, upd) ->
+        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, z, img, upd)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
 
     override fun send(target: Target, source: MediaSource, loop: Boolean) {

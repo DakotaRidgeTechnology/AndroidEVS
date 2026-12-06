@@ -86,6 +86,8 @@ fun Route.adminRoutes(
     get("/admin") { call.respondText(adminPageHtml(), ContentType.Text.Html) }
 
     // The tablet app and the player, for downloading on the LAN (e.g. from the tablet's browser).
+    // The tablet app asks this to offer its own update (LAN only, like the APKs).
+    get("/apps/tablet.json") { call.json(Apps.TabletBuild.serializer(), ctx.apps.tabletBuild()) }
     get("/apps/{file}") {
         val f = when (call.parameters["file"]) {
             "controller-tablet.apk" -> ctx.apps.tablet

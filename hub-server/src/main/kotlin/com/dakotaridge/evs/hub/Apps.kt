@@ -48,6 +48,16 @@ class Apps(
     val player: File get() = File(dir, "tv-player.apk")
     val tablet: File get() = File(dir, "controller-tablet.apk")
     private val buildFile get() = File(dir, "BUILD.txt")
+    private val versionCodeFile get() = File(dir, "VERSION_CODE.txt")
+
+    /** What the tablet app asks, to offer its own update (null: not known, e.g. uploaded by hand). */
+    @Serializable data class TabletBuild(val available: Boolean, val versionCode: Int?, val build: String?)
+
+    fun tabletBuild() = TabletBuild(
+        available = tablet.exists(),
+        versionCode = versionCodeFile.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull(),
+        build = buildFile.takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { null },
+    )
 
     var token: String?
         get() = tokenFile?.takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { null }
@@ -83,8 +93,8 @@ class Apps(
         return runCatching {
             val rel = release(t)
             dir.mkdirs()
-            for (name in listOf("tv-player.apk", "controller-tablet.apk", "BUILD.txt")) {
-                val a = rel.assets.firstOrNull { it.name == name } ?: if (name == "BUILD.txt") continue else error("The release has no $name")
+            for (name in listOf("tv-player.apk", "controller-tablet.apk", "BUILD.txt", "VERSION_CODE.txt")) {
+                val a = rel.assets.firstOrNull { it.name == name } ?: if (name.endsWith(".txt")) continue else error("The release has no $name")
                 val tmp = File(dir, "$name.part")
                 tmp.writeBytes(download(a, t))
                 check(tmp.renameTo(File(dir, name))) { "couldn't save $name" }
@@ -105,6 +115,7 @@ class Apps(
         }
         check(tmp.renameTo(target)) { "couldn't save it" }
         if (which == "player") buildFile.writeText("uploaded ${java.time.LocalDate.now()}\n")
+        versionCodeFile.delete() // unknown now: the tablet won't offer an update it can't compare
     }
 
     private suspend fun release(token: String?): Release {

@@ -145,7 +145,8 @@ as transmitter at the device, one as receiver at the hub).
 
 Every night at about 02:45 the hub backs up its settings and data to one small file in
 `EVS_BACKUP_DIR` (default `/var/backups/evs`, newest 14 kept). That covers settings, DNS
-access, the certificate, TV names, zones, schedules and the standby screen. Point
+access, the certificate, TV names, zones, schedules, the standby screen and the adb key
+the TVs trust (so the new hub can re-provision them from the admin page). Point
 `EVS_BACKUP_DIR` (in `/etc/evs/hub.env`) at a NAS share or another disk so a backup
 outlives the hub. The file holds the DNS API key and the certificate key, so keep it private.
 
@@ -165,6 +166,13 @@ sudo /opt/evs-hub/hub-backup.sh --media    # everything, including the video lib
    scp evs-backup-*.tar.gz you@new-hub:
    sudo tools/install-hub.sh --restore ~/evs-backup-....tar.gz
    ```
+
+**Simplest: give the new machine the old hub's address** (move the DHCP reservation to its
+network port). Then `EVS_LAN_IP`, firewall rules, the tablet and any box set up with a fixed
+`--hub` address all keep working. With a new address, change `EVS_LAN_IP` in
+`/etc/evs/hub.env` (the restore warns if it doesn't match) and the firewall rules
+(docs/NETWORK.md). The apps and the updater come with `install-hub.sh`; the TVs don't
+need re-provisioning.
 
 The TVs and the tablet find the new hub by themselves within a minute, with their names,
 zones and schedules as before. The guest page's DNS record moves to the new address

@@ -96,7 +96,8 @@ tmpapps="$(mktemp -d)"
 if curl -fsSL -o "$tmpapps/tv-player.apk" "$rel/tv-player.apk" \
   && curl -fsSL -o "$tmpapps/controller-tablet.apk" "$rel/controller-tablet.apk"; then
   curl -fsSL -o "$tmpapps/BUILD.txt" "$rel/BUILD.txt" || rm -f "$tmpapps/BUILD.txt"
-  for f in tv-player.apk controller-tablet.apk BUILD.txt; do
+  curl -fsSL -o "$tmpapps/VERSION_CODE.txt" "$rel/VERSION_CODE.txt" || rm -f "$tmpapps/VERSION_CODE.txt"
+  for f in tv-player.apk controller-tablet.apk BUILD.txt VERSION_CODE.txt; do
     if [ -f "$tmpapps/$f" ]; then install -o evs -g evs -m 644 "$tmpapps/$f" /var/lib/evs/apps/; fi
   done
   echo "   apps: latest build $(cat /var/lib/evs/apps/BUILD.txt 2>/dev/null || echo '(unknown)')"

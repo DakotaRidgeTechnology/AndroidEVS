@@ -29,7 +29,7 @@ if has_systemd; then systemctl stop "$SERVICE" 2>/dev/null || true; fi
 stamp="$(date +%Y%m%d-%H%M%S)"
 aside="$ROOT/var/lib/evs/before-restore-$stamp"
 mkdir -p "$aside"
-for p in etc/evs var/lib/evs/data var/lib/evs/acme; do
+for p in etc/evs var/lib/evs/data var/lib/evs/acme var/lib/evs/.android; do
   [ -e "$ROOT/$p" ] && grep -q "^$p/" <<<"$list" && mkdir -p "$aside/$(dirname "$p")" && mv "$ROOT/$p" "$aside/$p"
 done
 if grep -q "^var/lib/evs/media/" <<<"$list" && [ -d "$ROOT/var/lib/evs/media" ]; then
@@ -53,6 +53,18 @@ if [ -d "$ROOT/etc/evs/tls" ]; then
   chmod 644 "$ROOT"/etc/evs/tls/*.pem; [ -f "$ROOT/etc/evs/tls/key.pem" ] && chmod 640 "$ROOT/etc/evs/tls/key.pem"
 fi
 [ -d "$ROOT/var/lib/evs/acme" ] && chmod -R go-rwx "$ROOT/var/lib/evs/acme"
+# The adb key the TVs trust (re-provisioning from the admin page without an OK on each TV).
+if [ -d "$ROOT/var/lib/evs/.android" ]; then
+  chown -R "$OWNER:$grp" "$ROOT/var/lib/evs/.android"; chmod 700 "$ROOT/var/lib/evs/.android"
+  chmod 600 "$ROOT/var/lib/evs/.android/adbkey" 2>/dev/null || true
+fi
+# A fixed LAN address from the old hub that this machine doesn't have would make the hub
+# announce the wrong address to the TVs.
+lan="$(sed -n 's/^[[:space:]]*EVS_LAN_IP[[:space:]]*=[[:space:]]*//p' "$ROOT/etc/evs/hub.env" | tail -1 | tr -d '"'"'"' ')"
+if [ -n "$lan" ] && [ -z "$ROOT" ] && ! ip -4 -o addr show 2>/dev/null | grep -q " $lan/"; then
+  echo "WARNING: /etc/evs/hub.env has EVS_LAN_IP=$lan, which isn't an address of this machine."
+  echo "         Give this machine that address, or change or empty EVS_LAN_IP, then: sudo systemctl restart evs-hub"
+fi
 echo "Restored settings, DNS access, certificate, TVs, zones, schedules and standby screen."
 
 if has_systemd; then

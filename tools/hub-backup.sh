@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Backs up the hub to one file: settings, DNS access, certificate, TV names, zones,
-# schedules and the standby screen. With --media, the video library too.
+# schedules, the standby screen, and the adb key the TVs trust (so a new hub can
+# re-provision them from the admin page). With --media, the video library too.
 # evs-backup.timer runs it nightly (without media) and keeps the newest 14.
 #
 #   sudo /opt/evs-hub/hub-backup.sh                 settings and data (small)
@@ -29,6 +30,7 @@ keep="$(setting EVS_BACKUP_KEEP)"; keep="${keep:-14}"
 [ -f "$ROOT/etc/evs/hub.env" ] || { echo "No hub here ($ROOT/etc/evs/hub.env missing)" >&2; exit 1; }
 parts=(etc/evs var/lib/evs/data)
 [ -d "$ROOT/var/lib/evs/acme" ] && parts+=(var/lib/evs/acme)
+[ -f "$ROOT/var/lib/evs/.android/adbkey" ] && parts+=(var/lib/evs/.android)
 [ -n "$media" ] && parts+=(var/lib/evs/media)
 
 umask 077

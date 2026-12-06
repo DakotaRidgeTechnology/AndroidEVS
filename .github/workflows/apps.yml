@@ -69,6 +69,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify dist/tv-player.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify dist/controller-tablet.apk
           echo "$GITHUB_SHA" > dist/BUILD.txt
+          echo "$GITHUB_RUN_NUMBER" > dist/VERSION_CODE.txt   # the apps' versionCode: the tablet app compares it
 
       - name: Publish release "apps-latest"
         if: env.HAS_KEY == 'true'
@@ -81,4 +82,4 @@ jobs:
           else
             gh release create apps-latest --prerelease --title "EVS apps (latest build)" --notes "$notes" --target "$GITHUB_SHA"
           fi
-          gh release upload apps-latest dist/tv-player.apk dist/controller-tablet.apk dist/BUILD.txt --clobber
+          gh release upload apps-latest dist/tv-player.apk dist/controller-tablet.apk dist/BUILD.txt dist/VERSION_CODE.txt --clobber

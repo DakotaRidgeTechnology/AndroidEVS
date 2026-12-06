@@ -23,12 +23,17 @@ data class ControlUiState(
     val zones: List<ZoneInfo> = Zones.defaults,
     /** The standby logo, decoded small, when the standby screen is an image. */
     val standbyImage: ImageBitmap? = null,
+    /** A newer build of this app on the hub, if there is one. */
+    val update: AppUpdateOffer? = null,
 ) {
     fun zoneName(id: String?): String = zones.firstOrNull { it.id == id }?.name ?: "Unassigned"
 
     /** The TVs in [zone] (null: unassigned), left to right. */
     fun tvsIn(zone: String?): List<TvStatus> = fleet.filter { it.zone == zone }.sortedBy { it.position }
 }
+
+/** A newer build of this app is on the hub; [busy] while it downloads. */
+data class AppUpdateOffer(val versionCode: Int, val busy: Boolean = false)
 
 /** Everything the control screen can ask for. */
 interface ControlActions {
@@ -53,4 +58,7 @@ interface ControlActions {
     fun forget(tvId: String)
     /** Flash the TV's name on its screen. */
     fun identify(tvId: String)
+
+    /** Install the newer build of this app from the hub. */
+    fun updateApp() {}
 }

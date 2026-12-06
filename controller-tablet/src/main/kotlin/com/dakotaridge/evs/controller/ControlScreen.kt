@@ -118,6 +118,10 @@ fun ControlScreen(
     LaunchedEffect(Unit) { messages.collect { snackbar.showSnackbar(it) } }
     val parsed = ContentParser.parse(input.value)
     val send = Sender(parsed, loop, actions)
+    // Back: first clears the selected screens, or leaves Edit layout; only then leaves the app.
+    androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty() || editing.value) {
+        if (selected.isNotEmpty()) selected = emptySet() else editing.value = false
+    }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 20.dp).fillMaxSize()) {
@@ -221,6 +225,10 @@ private fun Header(
             TextButton(onClick = { schedulesOpen.value = true }) { Text("Schedule") }
             TextButton(onClick = { editing.value = true; clearSelection() }) { Text("Edit layout") }
             HubAddressButton(state.hubUrl, actions)
+            state.update?.let { u ->
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = actions::updateApp, enabled = !u.busy) { Text(if (u.busy) "Updating…" else "Update app") }
+            }
         }
     }
 }
