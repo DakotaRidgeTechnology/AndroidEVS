@@ -173,10 +173,10 @@
   </div>
   <div class="grid">
     <div class="card">
-      <strong>GitHub access</strong>
-      <p class="dim">The repository is private, so the hub needs a read-only token: on GitHub, Settings → Developer settings →
-      Fine-grained tokens → new token, repository <em>DakotaRidgeTechnology/AndroidEVS</em> only, permission
-      <em>Contents: Read-only</em>. Stored on the hub, never shown again.</p>
+      <strong>GitHub token (optional)</strong>
+      <p class="dim">Not needed while the repository is public. Only if it becomes private (or GitHub's limit of 60 checks an
+      hour gets in the way): Settings → Developer settings → Fine-grained tokens, repository
+      <em>DakotaRidgeTechnology/AndroidEVS</em> only, <em>Contents: Read-only</em>. Save an empty box to remove it.</p>
       <div class="row"><input id="token" type="password" placeholder="github_pat_…" style="flex:1"><button class="sec" id="saveToken">Save</button></div>
       <div id="tokenState" class="dim" style="margin-top:.4rem"></div>
     </div>
@@ -287,6 +287,7 @@
     b.onclick = function () {
       Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (x) { x.classList.toggle("on", x === b); });
       Array.prototype.forEach.call(document.querySelectorAll("[data-page]"), function (p) { p.classList.toggle("hidden", p.dataset.page !== b.dataset.tab); });
+      if (b.dataset.tab === "apps") $("appCheck").click();
     };
   });
 
@@ -442,7 +443,7 @@
   // ---- apps ----
   function drawApps(a, latest) {
     $("appInstalled").textContent = a.installed ? a.installed.slice(0, 12) + (a.installedAt ? " · " + new Date(a.installedAt).toLocaleString() : "") : "none yet";
-    $("tokenState").textContent = a.hasToken ? "A token is saved." : "No token yet.";
+    $("tokenState").textContent = a.hasToken ? "A token is saved." : "No token (fine for a public repository).";
     if (latest) {
       $("appLatest").textContent = a.latest ? a.latest.slice(0, 12) + (a.latestDate ? " · " + new Date(a.latestDate).toLocaleString() : "") : "–";
       if (a.error) msg("appMsg", a.error, "err"); else msg("appMsg", a.updateAvailable ? "An update is available" : "Up to date", a.updateAvailable ? "" : "ok");

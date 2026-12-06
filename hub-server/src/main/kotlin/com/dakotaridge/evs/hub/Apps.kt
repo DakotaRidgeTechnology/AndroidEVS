@@ -19,7 +19,8 @@ import java.time.Duration
  * The TV player and tablet app as the hub keeps them, in [dir], for installing on boxes
  * (provisioning) and for the tablet to download (/apps/controller-tablet.apk).
  * Updates come from the "apps-latest" GitHub release that Actions publishes. The repository
- * is private, so that needs a read-only token, set on the admin page; an APK can also be
+ * is public, so no token is needed; one (read-only) can be set on the admin page in case it
+ * goes private again, or to lift GitHub's limit of 60 checks an hour. An APK can also be
  * uploaded by hand.
  */
 class Apps(
@@ -68,7 +69,7 @@ class Apps(
     /** Ask GitHub what the latest build is. */
     suspend fun check(): Status {
         val base = status()
-        val t = token ?: return base.copy(error = "Add a GitHub token first (see below)")
+        val t = token
         return runCatching {
             val rel = release(t)
             val latest = rel.assets.firstOrNull { it.name == "BUILD.txt" }?.let { String(download(it, t)).trim() }
@@ -78,7 +79,7 @@ class Apps(
 
     /** Download the latest player and tablet app. */
     suspend fun update(): Status {
-        val t = token ?: return status().copy(error = "Add a GitHub token first")
+        val t = token
         return runCatching {
             val rel = release(t)
             dir.mkdirs()
@@ -106,12 +107,13 @@ class Apps(
         if (which == "player") buildFile.writeText("uploaded ${java.time.LocalDate.now()}\n")
     }
 
-    private suspend fun release(token: String): Release {
+    private suspend fun release(token: String?): Release {
         val r = get("$api/repos/$repo/releases/tags/apps-latest", token, "application/vnd.github+json")
         when (r.statusCode()) {
             200 -> {}
-            401 -> error("GitHub didn't accept the token")
-            404 -> error("No apps-latest release, or the token can't see $repo")
+            401 -> error("GitHub didn't accept the token (remove it on this page if the repository is public)")
+            403, 429 -> error("GitHub's limit for checks without a token: try again in an hour, or add a token")
+            404 -> error(if (token == null) "No apps-latest release found (if the repository is private, add a token)" else "No apps-latest release, or the token can't see $repo")
             else -> error("GitHub answered ${r.statusCode()}")
         }
         val o = json.parseToJsonElement(String(r.body())).jsonObject
@@ -122,7 +124,7 @@ class Apps(
     }
 
     /** An asset's bytes: GitHub redirects to a storage URL that must not get the token. */
-    private suspend fun download(a: Asset, token: String): ByteArray {
+    private suspend fun download(a: Asset, token: String?): ByteArray {
         var r = get(a.url, token, "application/octet-stream")
         var hops = 0
         while (r.statusCode() in 300..399 && hops++ < 5) {

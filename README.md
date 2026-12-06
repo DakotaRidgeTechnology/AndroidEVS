@@ -59,8 +59,8 @@ Wi-Fi). The first visit sets the admin password and asks for a one-time setup co
 * **Logo & colours**: the standby logo or video; accent and background colours for the
   guest page and the screens' notes.
 * **Apps & updates**: check GitHub for a new build, download it, install it on all
-  screens. The repository is private, so this needs a read-only GitHub token (the page
-  says how to make one); or upload an APK by hand. The tablet can download its app from
+  screens. The page checks when you open it; no token is needed while the repository is
+  public. An APK can also be uploaded by hand. The tablet can download its app from
   `http://<hub>:8080/apps/controller-tablet.apk`.
 * **Hub**: version, certificate, password.
 
@@ -221,8 +221,8 @@ re-provisioning each one from a factory reset.
 
 The build takes about 10 minutes (*Actions* tab on GitHub). Then `provision-tv.sh` finds
 it by itself. For the tablet:
-`gh release download apps-latest -R DakotaRidgeTechnology/AndroidEVS -p controller-tablet.apk`
-and install it with `adb install -r controller-tablet.apk` (USB or wireless debugging on).
+download <https://github.com/DakotaRidgeTechnology/AndroidEVS/releases/download/apps-latest/controller-tablet.apk>
+(or `http://<hub>:8080/apps/controller-tablet.apk`) and install it with `adb install -r controller-tablet.apk` (USB or wireless debugging on).
 
 ## Set up a TV (onn 4K Pro)
 

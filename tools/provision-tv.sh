@@ -49,11 +49,15 @@ command -v "$ADB" >/dev/null || { echo "adb is not installed. On Ubuntu: sudo ap
 if [ -z "$APK" ]; then
   [ -f "$HERE/../tv-player/build/outputs/apk/release/tv-player-release.apk" ] \
     && APK="$HERE/../tv-player/build/outputs/apk/release/tv-player-release.apk"
-  if [ -z "$APK" ] && command -v gh >/dev/null; then
+  if [ -z "$APK" ]; then
     echo "Getting the player from the apps-latest release..."
     mkdir -p "$HERE/../dist"
-    gh release download apps-latest -R DakotaRidgeTechnology/AndroidEVS -p tv-player.apk -D "$HERE/../dist" --clobber \
-      && APK="$HERE/../dist/tv-player.apk"
+    url="https://github.com/DakotaRidgeTechnology/AndroidEVS/releases/download/apps-latest/tv-player.apk"
+    if curl -fsSL -o "$HERE/../dist/tv-player.apk.part" "$url"; then
+      mv "$HERE/../dist/tv-player.apk.part" "$HERE/../dist/tv-player.apk"; APK="$HERE/../dist/tv-player.apk"
+    else
+      rm -f "$HERE/../dist/tv-player.apk.part"; echo "   couldn't download it ($url)"
+    fi
   fi
   if [ -z "$APK" ] && [ -f "$HERE/../dist/tv-player.apk" ]; then APK="$HERE/../dist/tv-player.apk"; fi
   if [ -z "$APK" ] && [ -f "$HERE/../tv-player/build/outputs/apk/debug/tv-player-debug.apk" ]; then

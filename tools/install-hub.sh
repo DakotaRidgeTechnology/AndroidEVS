@@ -83,10 +83,24 @@ if [ -f "$user_home/.android/adbkey" ]; then
   [ -f "$user_home/.android/adbkey.pub" ] && install -o evs -g evs -m 644 "$user_home/.android/adbkey.pub" /var/lib/evs/.android/adbkey.pub
   echo "   adb key: shared with the hub (for re-provisioning from the admin page)"
 fi
-# Apps the installer already downloaded (provision-tv.sh keeps them in dist/): a head start.
-for f in tv-player.apk controller-tablet.apk; do
-  if [ -f "$REPO/dist/$f" ] && [ ! -f "/var/lib/evs/apps/$f" ]; then install -o evs -g evs -m 644 "$REPO/dist/$f" /var/lib/evs/apps/; fi
-done
+# The newest TV player and tablet app from the public apps-latest release (the admin page
+# can update them later). If GitHub can't be reached, fall back to copies in dist/.
+rel="https://github.com/DakotaRidgeTechnology/AndroidEVS/releases/download/apps-latest"
+tmpapps="$(mktemp -d)"
+if curl -fsSL -o "$tmpapps/tv-player.apk" "$rel/tv-player.apk" \
+  && curl -fsSL -o "$tmpapps/controller-tablet.apk" "$rel/controller-tablet.apk"; then
+  curl -fsSL -o "$tmpapps/BUILD.txt" "$rel/BUILD.txt" || rm -f "$tmpapps/BUILD.txt"
+  for f in tv-player.apk controller-tablet.apk BUILD.txt; do
+    if [ -f "$tmpapps/$f" ]; then install -o evs -g evs -m 644 "$tmpapps/$f" /var/lib/evs/apps/; fi
+  done
+  echo "   apps: latest build $(cat /var/lib/evs/apps/BUILD.txt 2>/dev/null || echo '(unknown)')"
+else
+  echo "   apps: couldn't download the latest build; use Apps & updates on the admin page"
+  for f in tv-player.apk controller-tablet.apk; do
+    if [ -f "$REPO/dist/$f" ] && [ ! -f "/var/lib/evs/apps/$f" ]; then install -o evs -g evs -m 644 "$REPO/dist/$f" /var/lib/evs/apps/; fi
+  done
+fi
+rm -rf "$tmpapps"
 install -d -m 700 /var/lib/evs/acme
 install -d -m 755 /etc/evs
 [ -f /etc/evs/hub.env ] || install -m 644 "$REPO/deploy/hub.env.example" /etc/evs/hub.env
