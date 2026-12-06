@@ -11,7 +11,11 @@ package com.dakotaridge.evs.hub
 data class LiveEncoder(val bitrateKbps: Int = 10_000, val preset: String = "veryfast", val fps: Int = 30) {
     /** The x264 part of a GStreamer pipeline, from raw video to H.264 for the relay. */
     fun x264(): String =
+        // One slice per frame (sliced-threads=false; zerolatency would cut each frame into one
+        // slice per core): the TV boxes' decoders smeared multi-slice frames until the next
+        // keyframe. Four frame threads cost ~3 frames (0.1 s) of delay and keep the speed.
         "x264enc tune=zerolatency speed-preset=$preset bitrate=$bitrateKbps vbv-buf-capacity=300 key-int-max=${fps * 2} " +
+            "sliced-threads=false threads=4 " +
             "! video/x-h264,profile=constrained-baseline"
 
     companion object {
