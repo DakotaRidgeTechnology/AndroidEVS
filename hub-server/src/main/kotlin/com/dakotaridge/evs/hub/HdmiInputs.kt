@@ -126,8 +126,11 @@ class HdmiInputs(
         val video = "v4l2src device=${card.device} do-timestamp=true ! $camCaps ! decodebin ! videoconvert ! videoscale ! videorate " +
             "! video/x-raw,format=I420,width=$width,height=$height,framerate=$fps/1,pixel-aspect-ratio=1/1 " +
             "! ${encoder.copy(fps = fps).x264()} ! queue ! relay."
+        // provide-clock=false: the pipeline runs on the system clock. With the card's sound as
+        // the clock (GStreamer's default), it advanced in jumps, every video frame between two
+        // jumps got the same time, and videorate kept one of them: about 1 fps reached the TVs.
         val audio = if (sound && card.alsa != null)
-            " alsasrc device=plughw:CARD=${card.alsa},DEV=0 do-timestamp=true ! queue ! audioconvert ! audioresample " +
+            " alsasrc device=plughw:CARD=${card.alsa},DEV=0 provide-clock=false do-timestamp=true ! queue ! audioconvert ! audioresample " +
                 "! audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=128000 ! queue ! relay."
         else ""
         val sink = "rtspclientsink name=relay location=$rtsp/${card.id} protocols=tcp latency=0 "
