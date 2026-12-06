@@ -72,7 +72,10 @@ class AirPlay(
      */
     private fun soundArgs(spec: Spec): List<String> =
         if (spec.soundPath == null) listOf("-a")
-        else listOf("-as", "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=128000 " +
+        // -vsync no: UxPlay would otherwise hold each frame back to match the phone's sound
+        // timing, which stalls the picture to the relay (black screens). The screens play the
+        // sound on its own as it arrives, so both just flow straight through.
+        else listOf("-vsync", "no", "-as", "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=128000 " +
             "! tee name=sound ! queue ! rtspclientsink location=$rtsp/${spec.soundPath} protocols=tcp latency=0 sound. ! queue ! fakesink")
 
     /** Start, restart (name, code or port changed) and stop receivers to match [wanted]. */

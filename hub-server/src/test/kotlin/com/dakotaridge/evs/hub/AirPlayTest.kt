@@ -35,6 +35,7 @@ class AirPlayTest {
         val spec = AirPlay().specs(listOf("perimeter" to "Perimeter"), "4821").single()
         val cmd = AirPlay().command(spec)
         assertTrue("-a" !in cmd)
+        assertEquals("no", cmd[cmd.indexOf("-vsync") + 1], "frames not held back for the sound's timing")
         val sink = cmd[cmd.indexOf("-as") + 1]
         assertTrue("rtsp://127.0.0.1:8554/airplay-perimeter-sound" in sink, sink)
         assertTrue("opusenc" in sink && sink.endsWith("! fakesink"), sink)
