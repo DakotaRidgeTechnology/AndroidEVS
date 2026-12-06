@@ -72,7 +72,7 @@ class Fleet(
     }
 
     /** Live video sync target for the screens (EVS_LIVE_SYNC_MS), sent as they connect. */
-    var liveSyncMs: Int = 200
+    var liveSyncMs: Int = Message.LiveSync.DEFAULT_MS
 
     /** Colours for the TVs' notes and default standby screen, and the guest page. */
     var theme: Message.Theme = Message.Theme()
@@ -163,7 +163,8 @@ class Fleet(
         )
         tvs[hello.deviceId] = TvEntry(status, peer, now()).also { it.address = address; it.appVersion = hello.appVersion }
         peer.send(Message.Standby(standby))
-        peer.send(Message.LiveSync(liveSyncMs))
+        // Screens start at the default: only a different setting needs saying.
+        if (liveSyncMs != Message.LiveSync.DEFAULT_MS) peer.send(Message.LiveSync(liveSyncMs))
         broadcastFleet()
     }
 

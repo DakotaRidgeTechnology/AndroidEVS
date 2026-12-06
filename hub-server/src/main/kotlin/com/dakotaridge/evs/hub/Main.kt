@@ -22,7 +22,7 @@ fun main() {
     val fleet = Fleet(assignmentsFile = File(dataDir, "tv-assignments.json"))
     // Live video in step across screens: every screen shows a frame this long after it
     // arrives (ms; 0 = off, each as soon as it can).
-    fleet.liveSyncMs = System.getenv("EVS_LIVE_SYNC_MS")?.toIntOrNull()?.coerceIn(0, 2_000) ?: 200
+    fleet.liveSyncMs = System.getenv("EVS_LIVE_SYNC_MS")?.toIntOrNull()?.coerceIn(0, 2_000) ?: com.dakotaridge.evs.protocol.Message.LiveSync.DEFAULT_MS
 
     // Advertise on the LAN so the apps find the hub without typing an address.
     // Set EVS_MDNS=off where multicast is unavailable (e.g. CI).

@@ -118,7 +118,9 @@ sealed interface Message {
      * 0 = off (each shows frames as soon as it can).
      */
     @Serializable @SerialName("live_sync")
-    data class LiveSync(val targetMs: Int) : Message
+    data class LiveSync(val targetMs: Int) : Message {
+        companion object { const val DEFAULT_MS = 200 }
+    }
 
     @Serializable @SerialName("theme")
     data class Theme(val accent: String = "#2563eb", val background: String = "#0b1120") : Message

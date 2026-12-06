@@ -140,7 +140,7 @@ class PlaybackEngine(
 
     @Volatile private var liveStats: String? = null
 
-    private val _liveSyncMs = MutableStateFlow(200)
+    private val _liveSyncMs = MutableStateFlow(Message.LiveSync.DEFAULT_MS)
     /** Live video sync target from the hub (Message.LiveSync; 0 = off). */
     val liveSyncMs: StateFlow<Int> = _liveSyncMs
 

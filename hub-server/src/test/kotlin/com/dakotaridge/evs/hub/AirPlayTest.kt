@@ -108,6 +108,16 @@ class AirPlayTest {
     }
 
     @Test
+    fun aLiveSyncSettingOtherThanTheDefaultIsSentAsAScreenConnects() {
+        val fleet = Fleet()
+        val a = Tv(); fleet.tvConnected(TvHello("a", "onn", "1"), a)
+        assertTrue(a.got.none { it is Message.LiveSync }, "default: nothing to say")
+        fleet.liveSyncMs = 0
+        val b = Tv(); fleet.tvConnected(TvHello("b", "onn", "1"), b)
+        assertEquals(Message.LiveSync(0), b.got.filterIsInstance<Message.LiveSync>().single())
+    }
+
+    @Test
     fun screensSayAirPlayOnlyWhereGuestsMayShare() {
         val fleet = Fleet()
         val p = Tv(); val d = Tv()
