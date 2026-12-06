@@ -180,6 +180,17 @@ class Fleet(
         broadcastFleet()
     }
 
+    /** The name of a live input (e.g. "hdmi-2" -> "Front desk PC"), for what the tablet sends. */
+    var liveTitle: (String) -> String? = { null }
+
+    /** Stop the TVs that are showing the live stream at [path]. Returns how many. */
+    @Synchronized
+    fun stopLive(path: String): Int {
+        val ids = tvs.values.filter { it.peer != null && (it.status.playback.source as? MediaSource.LiveStream)?.path == path }.map { it.status.tvId }
+        ids.forEach { tvs[it]!!.peer!!.send(Message.StopPlayback) }
+        return ids.size
+    }
+
     /** Stop the TVs that are showing [source]. Returns how many. */
     @Synchronized
     fun stopShowing(source: MediaSource): Int {
@@ -232,7 +243,8 @@ class Fleet(
             is Message.SendContent -> {
                 val ids = online(resolve(msg.target)) ?: return "No online TVs match that target"
                 val startAt = if (msg.synced) now() + syncLeadMs else now()
-                ids.forEach { tvs[it]!!.peer!!.send(Message.Play(msg.source, startAt, 0, msg.loop)) }
+                val source = (msg.source as? MediaSource.LiveStream)?.let { s -> liveTitle(s.path)?.let { s.copy(title = it) } } ?: msg.source
+                ids.forEach { tvs[it]!!.peer!!.send(Message.Play(source, startAt, 0, msg.loop)) }
             }
             is Message.MoveContent -> {
                 val from = tvs[msg.fromTvId]?.status ?: return "Unknown TV ${msg.fromTvId}"

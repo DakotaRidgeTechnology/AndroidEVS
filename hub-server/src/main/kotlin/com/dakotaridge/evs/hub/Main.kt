@@ -71,6 +71,10 @@ fun main() {
         // AirPlay receivers (UxPlay) per zone open to guests; EVS_AIRPLAY=off to leave them out.
         val airplay = if (System.getenv("EVS_AIRPLAY") == "off" || relay == null) null
             else AirPlay(binary = System.getenv("EVS_UXPLAY") ?: "uxplay", basePort = System.getenv("EVS_AIRPLAY_PORT")?.toIntOrNull() ?: 7000)
+        // HDMI inputs: USB capture cards on the hub, through the relay; EVS_HDMI=off to leave them out.
+        val hdmi = if (System.getenv("EVS_HDMI") == "off" || relay == null) null
+            else HdmiInputs(namesFile = File(dataDir, "hdmi-names.json"),
+                bitrateKbps = System.getenv("EVS_HDMI_BITRATE")?.toIntOrNull() ?: 6000)
         // Admin page: password, app updates (into the data folder's apps/), provisioning with
         // the copy of provision-tv.sh that install-hub.sh puts beside the hub.
         val home = hubHome()
@@ -92,7 +96,7 @@ fun main() {
         )
         if (!admin.auth.hasPassword) log.info("Admin page: http://<this hub>:{}/admin, setup code {}", port, admin.auth.setupCode())
         hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost,
-            relay = relay, airplay = airplay, admin = admin)
+            relay = relay, airplay = airplay, admin = admin, hdmi = hdmi)
     }.start(wait = true)
 }
 

@@ -50,6 +50,7 @@ fun Application.hubModule(
     relay: Relay? = null,
     airplay: AirPlay? = null,
     admin: AdminContext? = null,
+    hdmi: HdmiInputs? = null,
 ) {
     admin?.let { fleet.theme = loadTheme(it.settingsFile) }
     fleet.standby = standby.current
@@ -82,6 +83,28 @@ fun Application.hubModule(
             }
         }
         monitor.subscribe(io.ktor.server.application.ApplicationStopped) { airplay!!.stopAll() }
+    }
+    // HDMI inputs: an input's pipeline runs while some screen shows it. Inputs sent from the
+    // tablet as "hdmi 2" get the name set on the admin page.
+    if (hdmi != null && relay != null && hdmi.available) {
+        fleet.liveTitle = { path -> if (HdmiInputs.isInput(path)) hdmi.name(path) else null }
+        launch {
+            var cards = emptyList<HdmiInputs.Card>()
+            var scannedAt = 0L
+            while (true) {
+                runCatching {
+                    val shown = fleet.snapshot().filter { it.online }
+                        .mapNotNull { (it.playback.source as? com.dakotaridge.evs.protocol.MediaSource.LiveStream)?.path }
+                        .filter(HdmiInputs::isInput).toSet()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        if (System.currentTimeMillis() - scannedAt > 5_000) { cards = hdmi.cards(); scannedAt = System.currentTimeMillis() }
+                        hdmi.apply(shown, cards)
+                    }
+                }.onFailure { this@hubModule.environment.log.warn("HDMI inputs: {}", it.message) }
+                delay(1_000)
+            }
+        }
+        monitor.subscribe(io.ktor.server.application.ApplicationStopped) { hdmi.stopAll() }
     }
     // A guest who stops sharing their screen (or closes the tab) frees the screens.
     if (relay != null) launch {
@@ -175,7 +198,7 @@ fun Application.hubModule(
             call.respondText("guests ${if (on) "on" else "off"}")
         }
         guestRoutes(fleet, guests, mediaDir, relay)
-        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay) }
+        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay, hdmi) }
         webSocket("/ws") { handleSession(fleet) }
     }
 }

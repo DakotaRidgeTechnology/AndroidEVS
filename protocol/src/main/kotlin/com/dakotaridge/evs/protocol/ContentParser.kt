@@ -2,7 +2,8 @@ package com.dakotaridge.evs.protocol
 
 /**
  * Turns whatever someone pastes or shares into a [MediaSource]:
- * YouTube links, direct video URLs, other web pages, or `hub:<file>` for the hub library.
+ * YouTube links, direct video URLs, other web pages, `hub:<file>` for the hub library, or
+ * `hdmi` / `hdmi 2` for an HDMI input on the hub (a capture card).
  */
 object ContentParser {
     private val videoExtensions = setOf("mp4", "m4v", "mov", "webm", "mkv", "m3u8", "mpd")
@@ -15,6 +16,10 @@ object ContentParser {
     fun parse(input: String): MediaSource? {
         val text = input.trim()
         if (text.isEmpty()) return null
+        hdmi.matchEntire(text)?.let { m ->
+            val n = m.groupValues[1].ifEmpty { "1" }
+            return MediaSource.LiveStream("hdmi-$n", title = "HDMI $n")
+        }
         if (text.startsWith("hub:")) return text.removePrefix("hub:").trim().takeIf { it.isNotEmpty() }?.let { MediaSource.HubFile(it) }
 
         youTubePatterns.firstNotNullOfOrNull { it.find(text) }?.let { return MediaSource.YouTube(it.groupValues[1]) }
@@ -29,6 +34,8 @@ object ContentParser {
             MediaSource.WebPage(text, title = text.removePrefix("https://").removePrefix("http://").substringBefore('/'))
         }
     }
+
+    private val hdmi = Regex("""(?i)hdmi(?:[ :\-]?(\d{1,2}))?""")
 
     private fun extensionOf(path: String) = path.substringAfterLast('/').substringAfterLast('.', "").lowercase()
 }

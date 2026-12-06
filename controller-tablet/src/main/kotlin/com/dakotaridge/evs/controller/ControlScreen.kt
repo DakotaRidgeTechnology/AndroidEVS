@@ -251,7 +251,7 @@ private fun SendBar(
             modifier = Modifier.weight(1f),
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge,
-            placeholder = { Text("Paste a YouTube link, video URL, web page, or hub file (reel.mp4)…") },
+            placeholder = { Text("Paste a YouTube link, video URL, web page, hub file (reel.mp4), or hdmi…") },
             trailingIcon = parsed?.let { { Pill(kindLabel(it), EvsColors.primary, Modifier.padding(end = 12.dp)) } },
             shape = RoundedCornerShape(12.dp),
         )

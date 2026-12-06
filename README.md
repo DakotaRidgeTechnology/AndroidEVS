@@ -120,6 +120,27 @@ curl -X POST localhost:8080/api/guest/rotate                    # new code now
 curl -X POST 'localhost:8080/api/zones/front_desk/guests?on=true'   # let guests share to a zone (on=false: stop)
 ```
 
+### HDMI inputs (capture cards)
+
+For devices that can't share over the network: plug a **USB HDMI capture card** into the
+hub (any card that works as a standard USB camera, "UVC": Elgato Cam Link 4K, Magewell USB
+Capture, or the USB 3.0 "1080p60" dongles). The HDMI can reach the hub over a cable, an
+HDMI-over-Ethernet extender, or a pair of AV-over-network bridges (e.g. UniFi EAV-Bridge, one
+as transmitter at the device, one as receiver at the hub).
+
+* Each card is an input (*HDMI 1*, *HDMI 2*… by USB port; rename them on the admin page's
+  **Screens** tab). Show one on a zone from the admin page, or from the tablet by typing
+  `hdmi` or `hdmi 2`. Stop it like anything else.
+* The hub encodes the card's picture and its sound (from the card's own audio device) and
+  sends it through the relay, like AirPlay: every screen in the zone plays the same stream,
+  in step, a few tenths of a second behind the source. 1080p30 at 6 Mbit/s
+  (`EVS_HDMI_BITRATE` in `/etc/evs/hub.env` to change; `EVS_HDMI=off` to turn inputs off).
+* A card's pipeline runs only while a screen shows it, and stops 10 s after.
+* Copy-protected video (HDCP: cable boxes, Blu-ray, Netflix and the like on a streaming
+  stick) can't be captured: the card shows black or an error. Laptops, PCs and cameras are fine.
+* Checking a card on the hub: `v4l2-ctl --list-devices`, and
+  `v4l2-ctl -d /dev/video0 --list-formats-ext`.
+
 ### Backups, and replacing the hub
 
 Every night at about 02:45 the hub backs up its settings and data to one small file in

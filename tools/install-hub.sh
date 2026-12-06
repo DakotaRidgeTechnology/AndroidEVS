@@ -33,6 +33,10 @@ if apt-get install -y -qq uxplay avahi-daemon gstreamer1.0-rtsp gstreamer1.0-plu
 else
   echo "   AirPlay packages not available: AirPlay off"
 fi
+# HDMI inputs (USB capture cards): GStreamer's camera and sound sources, and v4l-utils
+# (v4l2-ctl) for looking at a card by hand. Optional too.
+apt-get install -y -qq gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly \
+  gstreamer1.0-alsa gstreamer1.0-rtsp v4l-utils >/dev/null || echo "   HDMI input packages not available: HDMI inputs off"
 echo "   Java $(java -version 2>&1 | head -1)"
 
 # hub-cert.sh works with lego 5 and lego 4.
@@ -73,6 +77,8 @@ fi
 
 say "User and folders"
 id evs >/dev/null 2>&1 || useradd --system --home-dir /var/lib/evs --shell /usr/sbin/nologin evs
+# HDMI capture cards are video and sound devices.
+usermod -aG video,audio evs
 install -d -o evs -g evs /var/lib/evs /var/lib/evs/data /var/lib/evs/media /var/lib/evs/apps /var/lib/evs/provision-reports
 # The admin page re-provisions boxes with adb as the hub's user: give it the installer's adb
 # key, which the boxes set up from this machine already trust (no prompt on the TV).

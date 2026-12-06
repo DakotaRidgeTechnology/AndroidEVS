@@ -47,6 +47,8 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class PowerReq(val zone: String? = null, val tv: String? = null, val on: Boolean)
 @Serializable private data class ProvisionReq(val ids: List<String>)
 @Serializable private data class TokenReq(val token: String = "")
+@Serializable private data class HdmiReq(val id: String, val zone: String? = null, val name: String? = null)
+@Serializable data class HdmiList(val available: Boolean, val inputs: List<HdmiInputs.View>)
 @Serializable private data class AReply(val ok: Boolean, val message: String? = null)
 
 @Serializable data class AdminTvView(
@@ -79,6 +81,7 @@ fun Route.adminRoutes(
     guestPageOn: Boolean,
     relay: Relay?,
     airplay: AirPlay?,
+    hdmi: HdmiInputs? = null,
 ) {
     get("/admin") { call.respondText(adminPageHtml(), ContentType.Text.Html) }
 
@@ -232,6 +235,41 @@ fun Route.adminRoutes(
         if (!call.allowed()) return@post call.refuse()
         val u = ctx.hubUpdate ?: return@post call.no("Not available on this hub")
         call.result(u.request())
+    }
+
+    get("/admin/api/hdmi") {
+        if (!call.allowed()) return@get call.refuse()
+        val h = hdmi?.takeIf { it.available } ?: return@get call.json(HdmiList.serializer(), HdmiList(false, emptyList()))
+        val cards = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { h.cards() }
+        val tvs = fleet.snapshot().filter { it.online }
+        call.json(HdmiList.serializer(), HdmiList(true, cards.map { c ->
+            HdmiInputs.View(
+                id = c.id, name = h.name(c.id), device = c.device, product = c.product, sound = c.alsa != null,
+                running = h.isRunning(c.id), live = relay?.isLive(c.id) == true,
+                showingOn = tvs.filter { (it.playback.source as? com.dakotaridge.evs.protocol.MediaSource.LiveStream)?.path == c.id }.map { it.name },
+            )
+        }))
+    }
+    post("/admin/api/hdmi/show") {
+        if (!call.allowed()) return@post call.refuse()
+        val h = hdmi ?: return@post call.no("HDMI inputs are off on this hub")
+        val r = call.body(HdmiReq.serializer()) ?: return@post call.no("Bad request")
+        if (!HdmiInputs.isInput(r.id)) return@post call.no("No such input")
+        val target = r.zone?.let { Target.InZone(it) } ?: Target.All
+        val source = com.dakotaridge.evs.protocol.MediaSource.LiveStream(r.id, relay?.playPort ?: 8889, h.name(r.id))
+        call.result(fleet.handleControl(Message.SendContent(target, source, synced = false)))
+    }
+    post("/admin/api/hdmi/stop") {
+        if (!call.allowed()) return@post call.refuse()
+        val r = call.body(HdmiReq.serializer()) ?: return@post call.no("Bad request")
+        fleet.stopLive(r.id); call.ok()
+    }
+    post("/admin/api/hdmi/name") {
+        if (!call.allowed()) return@post call.refuse()
+        val h = hdmi ?: return@post call.no("HDMI inputs are off on this hub")
+        val r = call.body(HdmiReq.serializer()) ?: return@post call.no("Bad request")
+        if (!HdmiInputs.isInput(r.id)) return@post call.no("No such input")
+        h.rename(r.id, r.name.orEmpty()); call.ok()
     }
 
     post("/admin/api/provision") {

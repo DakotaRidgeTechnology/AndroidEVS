@@ -92,6 +92,16 @@
     de-bloat. A screen added for the first time is set up from a computer with <code>tools/provision-tv.sh</code>
     (it needs developer access turned on, see README).</p>
   </div>
+  <div class="card" id="hdmiCard">
+    <strong>HDMI inputs</strong>
+    <p class="dim">USB HDMI capture cards plugged into the hub (the HDMI can come from a cable, an extender or a pair of
+    AV-over-network bridges). Each screen in the zone plays the same stream, in step, with its sound. From the tablet:
+    type <code>hdmi</code> or <code>hdmi 2</code>.</p>
+    <table>
+      <thead><tr><th></th><th>Name</th><th>Card</th><th>Showing on</th><th></th></tr></thead>
+      <tbody id="hdmiRows"></tbody>
+    </table>
+  </div>
   <div id="provCard" class="card hidden">
     <div class="row"><strong id="provTitle">Provisioning</strong><span id="provState" class="badge"></span></div>
     <pre id="provLog" style="margin-top:.6rem"></pre>
@@ -308,11 +318,43 @@
     return api("GET", "state").then(function (s) {
       S = s;
       if (!editing) { drawTvs(); drawZones(); }
+      drawHdmi();
       drawGuests(); drawLook(); drawApps(s.apps); drawHub();
     }).catch(function () {});
   }
 
   function zoneName(id) { var z = S.zones.filter(function (z) { return z.id === id; })[0]; return z ? z.name : "Unassigned"; }
+
+  // ---- HDMI inputs ----
+  var hdmiEditing = false;
+  function drawHdmi() {
+    api("GET", "hdmi").then(function (r) {
+      if (hdmiEditing) return;
+      var body = $("hdmiRows"); body.textContent = "";
+      if (!r.available) { body.appendChild(h("tr", {}, [h("td", { colspan: 5, class: "dim", text: "Off on this hub (needs the relay and GStreamer: run install-hub.sh)." })])); return; }
+      if (!r.inputs.length) { body.appendChild(h("tr", {}, [h("td", { colspan: 5, class: "dim", text: "No capture card found. Plug one into the hub's USB (a USB 3 port for 1080p60 cards)." })])); return; }
+      r.inputs.forEach(function (i) {
+        var name = h("input", { value: i.name });
+        name.onfocus = function () { hdmiEditing = true; };
+        name.onchange = function () { hdmiEditing = false; api("POST", "hdmi/name", { id: i.id, name: name.value }).then(done("Saved")); };
+        name.onblur = function () { hdmiEditing = false; };
+        var zone = h("select", {}, [h("option", { value: "", text: "All screens" })].concat(S.zones.map(function (z) { return h("option", { value: z.id, text: z.name }); })));
+        zone.onfocus = function () { hdmiEditing = true; }; zone.onblur = function () { hdmiEditing = false; };
+        var actions = h("div", { class: "row" }, [zone,
+          h("button", { class: "small", text: "Show", onclick: function () { hdmiEditing = false; api("POST", "hdmi/show", { id: i.id, zone: zone.value || null }).then(done("On the screens")); } }),
+          h("button", { class: "sec small", text: "Stop", onclick: function () { api("POST", "hdmi/stop", { id: i.id }).then(done("Stopped")); } }),
+        ]);
+        var state = i.live ? "live" : i.running ? "starting…" : "";
+        body.appendChild(h("tr", {}, [
+          h("td", {}, [h("span", { class: "dot" + (i.live ? " on" : ""), title: state || "not running (starts when shown)" })]),
+          h("td", {}, [name]),
+          h("td", { class: "dim", text: i.product + (i.sound ? " · sound" : " · no sound") + (state ? " · " + state : "") }),
+          h("td", { class: "dim", text: i.showingOn.length ? i.showingOn.join(", ") : "–" }),
+          h("td", {}, [actions]),
+        ]));
+      });
+    }).catch(function () {});
+  }
 
   function drawTvs() {
     var body = $("tvRows"); body.textContent = "";

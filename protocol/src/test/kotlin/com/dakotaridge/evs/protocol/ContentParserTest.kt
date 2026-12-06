@@ -31,4 +31,12 @@ class ContentParserTest {
         assertNull(ContentParser.parse("just some words"))
         assertNull(ContentParser.parse("   "))
     }
+
+    @Test
+    fun hdmiInputs() {
+        assertEquals(MediaSource.LiveStream("hdmi-1", title = "HDMI 1"), ContentParser.parse("hdmi"))
+        assertEquals("hdmi-2", assertIs<MediaSource.LiveStream>(ContentParser.parse("HDMI 2")).path)
+        assertEquals("hdmi-3", assertIs<MediaSource.LiveStream>(ContentParser.parse("hdmi:3")).path)
+        assertEquals("hdmi-4", assertIs<MediaSource.LiveStream>(ContentParser.parse("hdmi4")).path)
+    }
 }
