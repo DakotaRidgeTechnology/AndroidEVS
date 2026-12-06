@@ -88,7 +88,18 @@ sealed interface Message {
     @Serializable @SerialName("identify")
     data class Identify(val tvId: String) : Message
 
+    /**
+     * Open a streaming app ([StreamingApps], by package) on [target]'s boxes, or with a null
+     * [app] bring the EVS player back in front.
+     */
+    @Serializable @SerialName("open_app")
+    data class OpenApp(val target: Target, val app: String?) : Message
+
     // ---- hub -> TV ----
+    /** Open [app] ([StreamingApps]) in front of the player; null: the player back in front. */
+    @Serializable @SerialName("launch_app")
+    data class LaunchApp(val app: String?) : Message
+
     /** Start [source] at [startPositionMs] when the hub clock reads [startAtHubMs]. */
     @Serializable @SerialName("play")
     data class Play(

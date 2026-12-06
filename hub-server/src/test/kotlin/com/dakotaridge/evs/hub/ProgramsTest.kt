@@ -159,4 +159,23 @@ class ProgramsTest {
         fleet.handleControl(Message.SetVolume(Target.Tv("fd"), VolumeChange.MUTE))
         assertEquals(VolumeChange.MUTE, tvs.getValue("fd").last<Message.Volume>()!!.change)
     }
+
+    @Test
+    fun appsOpenOnlyWhereInstalled() {
+        val netflix = "com.netflix.ninja"
+        // The front desk box says it has Netflix (set up with --streaming); the perimeter boxes don't.
+        fleet.tvConnected(TvHello("fd", "onn", "1", apps = listOf(netflix, "com.example.other")), tvs.getValue("fd"))
+        assertEquals(listOf(netflix), fleet.snapshot().first { it.tvId == "fd" }.apps, "only known apps are kept")
+        assertNull(fleet.handleControl(Message.OpenApp(Target.All, netflix)))
+        assertEquals(Message.LaunchApp(netflix), tvs.getValue("fd").last<Message.LaunchApp>())
+        assertNull(tvs.getValue("p1").last<Message.LaunchApp>())
+        // Nowhere to open it: said so, nothing sent.
+        assertTrue(fleet.handleControl(Message.OpenApp(Target.InZone(Zones.PERIMETER), netflix))!!.contains("isn't on"))
+        assertNull(tvs.getValue("p2").last<Message.LaunchApp>())
+        // Only the known apps can be opened at all.
+        assertTrue(fleet.handleControl(Message.OpenApp(Target.All, "com.android.settings"))!!.startsWith("Unknown app"))
+        // Back to EVS goes to every screen asked.
+        assertNull(fleet.handleControl(Message.OpenApp(Target.InZone(Zones.PERIMETER), null)))
+        assertEquals(Message.LaunchApp(null), tvs.getValue("p1").last<Message.LaunchApp>())
+    }
 }

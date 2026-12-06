@@ -267,6 +267,17 @@ screen. A TV's long-press menu has the same. (The boxes can't switch a TV to one
 TV's own HDMI ports: a source plugged into the TV directly is chosen with the TV's remote.
 Plug it into a capture card on the hub instead to show it on any screen.)
 
+**Streaming apps (Netflix, Prime Video, YouTube TV):** these play only in their own apps
+(their copy protection keeps them off the hub and out of HDMI capture cards), so a box can
+open them itself. Select screens on the tablet, then *Open app ▾*; the tile then says which
+app is on, and the TV's remote drives it. *Back to EVS* (or sending anything to that screen,
+or Stop) brings the player back. Only boxes set up for it offer the apps: run
+`tools/provision-tv.sh <tv-ip> --streaming` on those (it turns Netflix, Prime Video, YouTube
+and the Play Store back on, and opens YouTube TV in the Play Store to install with the
+remote). Boxes set up without `--streaming`, the default, keep them off and the tablet offers
+nothing there. Sign in to each app once with the remote. Check that each service's terms
+allow showing it in your office.
+
 **Admin on the tablet:** *Admin* at the top of the tablet's screen opens the hub's admin
 page inside the app: the same page, behind the same password. *Close* (or Back from the
 first page) signs out, so the tablet never stays signed in.

@@ -86,4 +86,6 @@ interface ControlActions {
     fun saveScene(name: String, id: String?) {}
     /** TVs' volume up/down (HDMI-CEC), or mute. */
     fun setVolume(target: Target, change: VolumeChange) {}
+    /** Open a streaming app ([com.dakotaridge.evs.protocol.StreamingApps]) on TVs; null: back to EVS. */
+    fun openApp(target: Target, app: String?) {}
 }

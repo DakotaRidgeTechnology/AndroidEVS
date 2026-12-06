@@ -10,6 +10,7 @@ import com.dakotaridge.evs.protocol.Scene
 import com.dakotaridge.evs.protocol.PowerSchedule
 import kotlinx.serialization.builtins.ListSerializer
 import com.dakotaridge.evs.protocol.StandbyInfo
+import com.dakotaridge.evs.protocol.StreamingApps
 import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvHello
 import com.dakotaridge.evs.protocol.TvStatus
@@ -219,6 +220,7 @@ class Fleet(
             zone = a?.zone,
             online = true,
             model = hello.model,
+            apps = hello.apps.filter { StreamingApps.known(it) },
             position = a?.position ?: Int.MAX_VALUE,
         )
         tvs[hello.deviceId] = TvEntry(status, peer, now()).also { it.address = address; it.appVersion = hello.appVersion }
@@ -338,6 +340,14 @@ class Fleet(
             is Message.SetVolume -> {
                 val ids = online(resolve(msg.target)) ?: return "No online TVs match that target"
                 ids.forEach { tvs[it]!!.peer!!.send(Message.Volume(msg.change, msg.steps.coerceIn(1, 20))) }
+            }
+            is Message.OpenApp -> {
+                val app = msg.app
+                if (app != null && !StreamingApps.known(app)) return "Unknown app $app"
+                val ids = online(resolve(msg.target)) ?: return "No online TVs match that target"
+                val able = if (app == null) ids else ids.filter { app in tvs[it]!!.status.apps }
+                if (able.isEmpty()) return "${StreamingApps.name(app!!)} isn't on ${if (ids.size == 1) "that screen" else "those screens"} yet: see the README (Streaming apps)"
+                able.forEach { tvs[it]!!.peer!!.send(Message.LaunchApp(app)) }
             }
             is Message.SetSchedules -> {
                 val bad = msg.schedules.firstOrNull { PowerScheduler.parse(it.onAt) == null || PowerScheduler.parse(it.offAt) == null }

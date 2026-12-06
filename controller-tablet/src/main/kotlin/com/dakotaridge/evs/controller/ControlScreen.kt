@@ -81,13 +81,19 @@ internal enum class TileStatus(val label: String, val color: Color) {
     SHOWING("Showing", EvsColors.playing),
     STANDBY("Standby", EvsColors.standby),
     CASTING("Guest casting", EvsColors.casting),
+    IN_APP("In an app", EvsColors.casting),
     DISPLAY_OFF("Display off", EvsColors.off),
     OFFLINE("Offline", EvsColors.offline),
 }
 
+/** The streaming app the tablet opened that is in front on this TV (its name), else null. */
+internal fun TvStatus.openedApp(): String? =
+    playback.externalActivity?.takeIf { a -> com.dakotaridge.evs.protocol.StreamingApps.all.any { it.name == a } }
+
 internal fun TvStatus.tileStatus(): TileStatus = when {
     !online -> TileStatus.OFFLINE
     !playback.displayOn -> TileStatus.DISPLAY_OFF
+    openedApp() != null -> TileStatus.IN_APP
     playback.externalActivity != null -> TileStatus.CASTING
     playback.source is MediaSource.WebPage || playback.source is MediaSource.HubImage -> TileStatus.SHOWING
     playback.source != null -> TileStatus.PLAYING
@@ -379,7 +385,7 @@ private fun PowerToggle(zoneId: String, tvs: List<TvStatus>, actions: ControlAct
 private fun zoneSummary(tvs: List<TvStatus>): String {
     if (tvs.isEmpty()) return "no TVs"
     val counts = tvs.groupingBy { it.tileStatus() }.eachCount()
-    return listOf(TileStatus.PLAYING, TileStatus.SHOWING, TileStatus.CASTING, TileStatus.STANDBY, TileStatus.DISPLAY_OFF, TileStatus.OFFLINE)
+    return listOf(TileStatus.PLAYING, TileStatus.SHOWING, TileStatus.IN_APP, TileStatus.CASTING, TileStatus.STANDBY, TileStatus.DISPLAY_OFF, TileStatus.OFFLINE)
         .mapNotNull { s -> counts[s]?.let { "$it ${s.label.lowercase()}" } }
         .joinToString(" · ")
 }
@@ -448,6 +454,11 @@ private fun TvTile(
             for (i in state.inputs) DropdownMenuItem(text = { Text("Show ${i.name}") }, onClick = {
                 actions.send(Target.Tv(tv.tvId), i.source, loop = false); menu = false
             })
+            if (tv.playback.externalActivity != null) DropdownMenuItem(text = { Text("Back to EVS") }, onClick = {
+                actions.openApp(Target.Tv(tv.tvId), null); menu = false
+            })
+            for (app in com.dakotaridge.evs.protocol.StreamingApps.all.filter { it.id in tv.apps && it.name != tv.openedApp() })
+                DropdownMenuItem(text = { Text("Open ${app.name}") }, onClick = { actions.openApp(Target.Tv(tv.tvId), app.id); menu = false })
             DropdownMenuItem(text = { Text("Identify (show name on TV)") }, onClick = { actions.identify(tv.tvId); menu = false })
             DropdownMenuItem(text = { Text("Edit name and zone…") }, onClick = { onEdit(); menu = false })
         }
@@ -503,6 +514,15 @@ private fun Screen(tv: TvStatus, status: TileStatus, state: ControlUiState, comp
             Column(Modifier.padding(pad)) {
                 Text("A guest is casting", style = big, color = EvsColors.casting)
                 if (!compact) Text("Chromecast built-in", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFDE68A))
+            }
+        }
+        TileStatus.IN_APP -> Box(
+            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF3B1020), Color(0xFF14070C)), Offset.Zero, Offset(600f, 400f))),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            Column(Modifier.padding(pad)) {
+                Text(tv.openedApp() ?: "", style = big, color = Color.White)
+                if (!compact) Text("Use the TV remote · Back to EVS in the menu", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFBCFE8))
             }
         }
         TileStatus.DISPLAY_OFF -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -783,6 +803,25 @@ private fun QuickBar(state: ControlUiState, tvs: List<TvStatus>, actions: Contro
                 )
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text("Standby screen") }, onClick = { actions.stop(target); inputsOpen = false })
+            }
+        }
+        // Netflix and the like: only the apps some selected TV has (boxes set up without
+        // them, e.g. with provision-tv.sh but no --streaming, offer none).
+        val apps = com.dakotaridge.evs.protocol.StreamingApps.all.filter { a -> tvs.any { a.id in it.apps } }
+        val inApp = tvs.any { it.playback.externalActivity != null }
+        if (apps.isNotEmpty() || inApp) Box {
+            var appsOpen by remember { mutableStateOf(false) }
+            FilledTonalButton(onClick = { appsOpen = true }) { Text("Open app \u25BE") }
+            DropdownMenu(expanded = appsOpen, onDismissRequest = { appsOpen = false }) {
+                for (a in apps) {
+                    val missing = tvs.count { a.id !in it.apps }
+                    DropdownMenuItem(
+                        text = { Text(if (missing == 0) a.name else "${a.name}  (not on $missing)") },
+                        onClick = { actions.openApp(target, a.id); appsOpen = false },
+                    )
+                }
+                if (apps.isNotEmpty()) HorizontalDivider()
+                DropdownMenuItem(text = { Text("Back to EVS") }, onClick = { actions.openApp(target, null); appsOpen = false })
             }
         }
     }

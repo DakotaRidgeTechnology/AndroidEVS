@@ -37,6 +37,9 @@ class EvsTvApp : Application() {
     lateinit var engine: PlaybackEngine
     lateinit var player: ExoPlayer
     lateinit var power: DisplayPower
+    lateinit var apps: AppLauncher
+    /** The streaming apps last told to the hub (on connecting). */
+    @Volatile private var appsSaid: List<String>? = null
     /** Set by the tablet's "Identify": this TV's name, shown big for a few seconds. */
     val identity = MutableStateFlow<Message.ShowIdentity?>(null)
     /** Name and zone given at provisioning (`--name`, `--zone`); offered to the hub. */
@@ -100,6 +103,7 @@ class EvsTvApp : Application() {
                     deviceId, "${Build.MANUFACTURER} ${Build.MODEL}", version,
                     suggestedName = setup.getString("name", null),
                     suggestedZone = setup.getString("zone", null),
+                    apps = apps.installed().also { appsSaid = it },
                 ))
             },
             scope = scope,
@@ -107,6 +111,7 @@ class EvsTvApp : Application() {
         )
         player = ExoPlayer.Builder(this).build()
         power = DisplayPower(this) { engine.stop() }
+        apps = AppLauncher(this, power)
         val audio = getSystemService(AUDIO_SERVICE) as AudioManager
         engine = PlaybackEngine(player, hub, hubLocator, scope, displayOn = { power.isOn },
             localCopy = { path -> videos.local(path)?.let { android.net.Uri.fromFile(it).toString() } },
@@ -138,6 +143,21 @@ class EvsTvApp : Application() {
         }
         scope.launch {
             hub.incoming.filterIsInstance<Message.Power>().collect { power.set(it.on) }
+        }
+        // Netflix and the like (from the tablet), and back to the player.
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.LaunchApp>().collect { apps.launch(it.app) }
+        }
+        // An app installed or turned on (provision-tv.sh --streaming): tell the hub by reconnecting.
+        scope.launch {
+            while (true) {
+                delay(60_000)
+                if (hub.connected.value && appsSaid != null && apps.installed() != appsSaid) hub.reconnect()
+            }
+        }
+        // Something sent to (or Stop on) a screen showing an app the tablet opened: the player back.
+        scope.launch {
+            hub.incoming.collect { m -> if ((m is Message.Play || m == Message.StopPlayback) && apps.opened != null) apps.backToPlayer() }
         }
         // The library's videos, copied to this box in the background (what's on screen first).
         scope.launch {

@@ -171,4 +171,17 @@ class TabletScreenshots {
         inputs = listOf(com.dakotaridge.evs.protocol.InputInfo("hdmi-1", "Conference PC"), com.dakotaridge.evs.protocol.InputInfo("hdmi-2", "HDMI 2")),
         thumbnails = studio.fleet.mapIndexed { i, tv -> tv.tvId to frame(logo = tv.playback.source == null, hue = 30 + i * 45) }.toMap(),
     ), selected = setOf("perim-1", "perim-2"))
+
+    /** Netflix open on the conference room's screen; the front desk can open the apps too. */
+    private val streaming = com.dakotaridge.evs.protocol.StreamingApps.all.map { it.id }.filter { it != "com.google.android.youtube.tv" }
+    @Test fun openApp() = shot("tablet-17-open-app", studio.copy(
+        fleet = studio.fleet.map { tv ->
+            when (tv.tvId) {
+                "conf" -> tv.copy(apps = streaming, playback = PlaybackState(externalActivity = "Netflix"))
+                "front" -> tv.copy(apps = streaming)
+                else -> tv
+            }
+        },
+        thumbnails = studio.fleet.mapIndexed { i, tv -> tv.tvId to frame(logo = tv.playback.source == null, hue = 30 + i * 45) }.toMap(),
+    ), selected = setOf("conf", "front"))
 }

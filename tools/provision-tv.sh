@@ -12,6 +12,9 @@
 #   --dry-run              Show what would change; change nothing
 #   --keep-wifi            Leave Wi-Fi on (default: off when the box has a wired connection)
 #   --no-owner             Limited kiosk only, even when full kiosk is possible
+#   --streaming            Keep Netflix, Prime Video, YouTube TV and the Play Store on, for
+#                          the tablet's "Open app" (tools/debloat/streaming.txt). Without it
+#                          they are turned off
 #
 # Before running: factory reset and set up the box (choose "Set up basic TV" if offered;
 # the onn boxes require a Google account instead: use one made for the screens), then
@@ -25,9 +28,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PKG=com.dakotaridge.evs.tv
 ADMIN="$PKG/.EvsDeviceAdmin"
 APK=""
-NAME="" ZONE="" HUB="" DRY=0 KEEP_WIFI=0 OWNER=1
+NAME="" ZONE="" HUB="" DRY=0 KEEP_WIFI=0 OWNER=1 STREAMING=0
 
-TARGET="${1:-}"; [ -n "$TARGET" ] || { sed -n '2,17p' "$0"; exit 2; }; shift
+TARGET="${1:-}"; [ -n "$TARGET" ] || { sed -n '2,20p' "$0"; exit 2; }; shift
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME="$2"; shift 2 ;;
@@ -37,6 +40,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1; shift ;;
     --keep-wifi) KEEP_WIFI=1; shift ;;
     --no-owner) OWNER=0; shift ;;
+    --streaming) STREAMING=1; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -215,8 +219,18 @@ fi
 say "De-bloat"
 strip() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" | grep -v '^$'; }
 KEEP="$(strip "$HERE/debloat/keep.txt")"
-ENABLED="$(sh pm list packages -e | sed 's/^package://')"
 DISABLED_NOW="$(sh pm list packages -d | sed 's/^package://')"
+if [ "$STREAMING" = 1 ]; then
+  # Streaming apps on (a run without --streaming turned them off): kept, and turned back on.
+  STREAM="$(strip "$HERE/debloat/streaming.txt")"
+  KEEP="$KEEP"$'\n'"$STREAM"
+  for p in $STREAM; do
+    grep -qx "$p" <<<"$DISABLED_NOW" || continue
+    do_ a shell pm enable --user 0 "$p" >/dev/null && echo "   ${VERB}turned back on $p (--streaming)"
+  done
+  DISABLED_NOW="$(sh pm list packages -d | sed 's/^package://')"
+fi
+ENABLED="$(sh pm list packages -e | sed 's/^package://')"
 HOME_OK=0
 if sh cmd role get-role-holders --user 0 android.app.role.HOME | has "$PKG"; then HOME_OK=1; fi
 count=0
@@ -231,6 +245,16 @@ for p in $(strip "$HERE/debloat/disable.txt"); do
   do_ a shell pm disable-user --user 0 "$p" >/dev/null && echo "   ${VERB}disabled $p" && count=$((count+1))
 done
 echo "   $count package(s) ${VERB}disabled this run"
+
+if [ "$STREAMING" = 1 ]; then
+  say "Streaming apps"
+  INSTALLED="$(sh pm list packages | sed 's/^package://')"
+  for p in $(strip "$HERE/debloat/streaming.txt"); do
+    if grep -qx "$p" <<<"$INSTALLED"; then echo "   $p: installed"; else echo "   $p: not installed"; fi
+  done
+  echo "   Sign in to each app once: open it from the tablet (select the screen, Open app) and use the remote."
+  echo "   The tablet offers an app within a minute of it being installed."
+fi
 
 if [ -n "$HUB$NAME$ZONE" ]; then
   say "Hub address and placement"
@@ -270,4 +294,11 @@ fi
   done
 } > "$REPORT"
 echo; echo "Report: $REPORT"
+if [ "$STREAMING" = 1 ] && [ "$DRY" = 0 ] && sh pm list packages -e | has package:com.android.vending \
+   && ! sh pm list packages | has package:com.google.android.youtube.tvunplugged; then
+  # Last, so nothing above brings the player back over it. The Play Store needs the box's
+  # Google account; the install is finished with the remote.
+  a shell am start -a android.intent.action.VIEW -d "market://details?id=com.google.android.youtube.tvunplugged" >/dev/null \
+    && echo "YouTube TV is open in the Play Store on the TV: choose Install with the remote, then press HOME."
+fi
 [ "$fail" = 0 ] && echo "Done." || { echo "Finished with failures (see above)."; exit 1; }

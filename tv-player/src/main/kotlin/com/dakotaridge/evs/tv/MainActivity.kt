@@ -103,9 +103,12 @@ class MainActivity : ComponentActivity() {
     }
 
     // When something else takes the screen (most often a guest casting), tell the hub.
-    override fun onStart() { super.onStart(); app.engine.externalActivity = null }
+    override fun onStart() { super.onStart(); app.apps.playerShown(); app.engine.externalActivity = null }
     override fun onResume() { super.onResume(); Kiosk.apply(this) } // idempotent; cheap
-    override fun onStop() { super.onStop(); app.engine.externalActivity = "Another app is on screen (e.g. guest casting)" }
+    override fun onStop() {
+        super.onStop()
+        app.engine.externalActivity = app.apps.opened ?: "Another app is on screen (e.g. guest casting)"
+    }
 }
 
 @Composable

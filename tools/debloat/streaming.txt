@@ -1,0 +1,8 @@
+# Streaming apps the tablet can open on a screen (Open app). With --streaming,
+# provision-tv.sh turns these back on and never disables them; without it they stay off.
+# The same list is in protocol StreamingApps and the player's manifest (<queries>).
+com.netflix.ninja                           # Netflix
+com.amazon.amazonvideo.livingroom           # Prime Video
+com.google.android.youtube.tvunplugged      # YouTube TV (installed from the Play Store)
+com.google.android.youtube.tv               # YouTube
+com.android.vending                         # Play Store: installs YouTube TV, keeps these apps updated

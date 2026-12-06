@@ -126,6 +126,8 @@ data class TvHello(
     /** Name and zone given at provisioning; the hub uses them only for a TV it doesn't know yet. */
     val suggestedName: String? = null,
     val suggestedZone: String? = null,
+    /** The [StreamingApps] installed and enabled on this box (package names). */
+    val apps: List<String> = emptyList(),
 )
 
 @Serializable
@@ -159,6 +161,8 @@ data class TvStatus(
     val position: Int = 0,
     /** Changes when the TV sends a new picture of its screen (GET /api/thumb/<tvId>); 0: none yet. */
     val thumbVersion: Long = 0,
+    /** The [StreamingApps] this box can open (package names), as it said on connecting. */
+    val apps: List<String> = emptyList(),
 )
 
 /** The company standby screen (logo image or looping video) shown when nothing is playing. */
@@ -249,4 +253,23 @@ enum class VolumeChange { @SerialName("up") UP, @SerialName("down") DOWN, @Seria
 @Serializable
 data class InputInfo(val id: String, val name: String, val port: Int = 8889) {
     val source: MediaSource.LiveStream get() = MediaSource.LiveStream(id, port, name)
+}
+
+/**
+ * Streaming apps a screen can be switched to from the tablet (Netflix and the like play only
+ * in their own apps: the hub can't carry them). Only these can be opened, nothing else.
+ */
+object StreamingApps {
+    @Serializable
+    data class App(val id: String, val name: String)
+
+    val all = listOf(
+        App("com.netflix.ninja", "Netflix"),
+        App("com.amazon.amazonvideo.livingroom", "Prime Video"),
+        App("com.google.android.youtube.tvunplugged", "YouTube TV"),
+        App("com.google.android.youtube.tv", "YouTube"),
+    )
+
+    fun name(id: String): String = all.firstOrNull { it.id == id }?.name ?: id
+    fun known(id: String): Boolean = all.any { it.id == id }
 }

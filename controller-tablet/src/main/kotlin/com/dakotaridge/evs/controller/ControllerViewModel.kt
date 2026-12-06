@@ -198,6 +198,7 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     }
 
     override fun setVolume(target: Target, change: com.dakotaridge.evs.protocol.VolumeChange) { hub.send(Message.SetVolume(target, change)) }
+    override fun openApp(target: Target, app: String?) { hub.send(Message.OpenApp(target, app)) }
 
     override fun assign(tvId: String, name: String, zone: String?) { hub.send(Message.AssignTv(tvId, name, zone)) }
 
