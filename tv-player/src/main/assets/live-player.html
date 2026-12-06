@@ -22,7 +22,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backgr
 var CONFIG = /*CONFIG*/{"whep":"http://127.0.0.1:8889/test/whep"}/*END*/;
 
 var video = document.getElementById("v"), msg = document.getElementById("msg");
-var pc = null, session = null, retry = null, last = null;
+var pc = null, session = null, retry = null, last = null, stream = null;
 // Over TCP first: nothing is lost, so the picture never smears (the hub's encoder sends a
 // keyframe as one burst, which UDP drops on the way). If TCP doesn't connect, UDP next time.
 var tcp = true, viaTcp = null;
@@ -70,8 +70,10 @@ function start() {
   p.ontrack = function (e) {
     // The browser's own jitter buffer (adaptive) stays: with none, every frame that
     // arrives a little late is dropped, and big 1080p frames often do.
-    if (!video.srcObject) video.srcObject = new MediaStream();
-    video.srcObject.addTrack(e.track);
+    // A fresh stream for each connection: after a reconnect, the old stream's ended tracks
+    // would stay first, and the screen would stay black.
+    if (!stream || stream.pc !== p) { stream = new MediaStream(); stream.pc = p; video.srcObject = stream; }
+    stream.addTrack(e.track);
     video.play().catch(function () {});
   };
   p.onconnectionstatechange = function () {
