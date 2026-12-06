@@ -104,7 +104,7 @@ class VideoLibrary(private val dir: File) {
         val t = File(dir, "library.json.tmp")
         t.writeText(json.encodeToString(ListSerializer(Video.serializer()), videos))
         t.renameTo(meta)
-        onChange?.invoke(list())
+        runCatching { onChange?.invoke(list()) } // saved either way: never fail the edit over a tablet
     }
 
     companion object {

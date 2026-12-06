@@ -121,9 +121,9 @@ fun ControlScreen(
     LaunchedEffect(Unit) { messages.collect { snackbar.showSnackbar(it) } }
     val parsed = ContentParser.parse(input.value)
     // A video picked from the hub's library takes the place of a pasted link until cleared.
-    var video by remember { mutableStateOf(initialVideo) }
-    // Deleted on the hub meanwhile: back to the link box.
-    if (video != null && state.videos.none { it.id == video?.id }) video = null
+    var picked by remember { mutableStateOf(initialVideo) }
+    // As the hub has it now: renamed meanwhile, the new title; deleted, back to the link box.
+    val video = picked?.let { p -> state.videos.firstOrNull { it.id == p.id } }
     val send = Sender(video?.source ?: parsed, loop, actions)
     // Back: first clears the selected screens, or leaves Edit layout; only then leaves the app.
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty() || editing.value) {
@@ -136,7 +136,7 @@ fun ControlScreen(
             if (editing.value) {
                 EditBar(state, actions)
             } else {
-                SendBar(input, parsed, video, { video = null }, state.videos.size, { videosOpen.value = true },
+                SendBar(input, parsed, video, { picked = null }, state.videos.size, { videosOpen.value = true },
                     loop, { loop = it }, selected, send, actions) { selected = emptySet() }
             }
             HorizontalDivider(Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -206,7 +206,7 @@ fun ControlScreen(
     }
     if (schedulesOpen.value) SchedulesDialog(state, actions) { schedulesOpen.value = false }
     if (standbyOpen.value) StandbyDialog(state, actions) { standbyOpen.value = false }
-    if (videosOpen.value) VideosDialog(state, { video = it; input.value = ""; videosOpen.value = false }) { videosOpen.value = false }
+    if (videosOpen.value) VideosDialog(state, { picked = it; videosOpen.value = false }) { videosOpen.value = false }
     editTv?.let { id -> fleet.firstOrNull { it.tvId == id } }?.let { tv -> TvEditDialog(tv, state, actions) { editTv = null } }
 }
 

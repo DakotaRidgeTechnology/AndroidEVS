@@ -56,8 +56,9 @@ fun Application.hubModule(
 ) {
     admin?.let { fleet.theme = loadTheme(it.settingsFile) }
     fleet.standby = standby.current
+    // The tablets' video list follows the library.
     library.onChange = { list -> fleet.library = list.map { LibraryVideo(it.id, it.title, it.path) } }
-    fleet.library = library.list().map { LibraryVideo(it.id, it.title, it.path) }
+    library.onChange?.invoke(library.list())
     guestPort?.let { guestPortGuard(it) }
     // The screens show the guest page and code only when guests can reach the page.
     val shownHost = publicHost?.takeIf { guestPort != null }
