@@ -19,6 +19,7 @@ class AirPlay(
     private val binary: String = "uxplay",
     private val rtsp: String = "rtsp://127.0.0.1:8554",
     private val basePort: Int = 7000,
+    private val encoder: LiveEncoder = LiveEncoder(),
 ) {
     private val log = LoggerFactory.getLogger("evs-airplay")
 
@@ -56,8 +57,7 @@ class AirPlay(
         // It puts "name=video_sink" after the first word and "sync=..." after the last, so:
         // identity first; re-encode for the relay (WebRTC players want constrained-baseline
         // H.264); a tee to the relay, ending in a fakesink, which takes "sync".
-        "-vs", "identity ! videoconvert ! x264enc tune=zerolatency speed-preset=ultrafast bitrate=6000 key-int-max=60 " +
-            "! video/x-h264,profile=constrained-baseline ! tee name=relay " +
+        "-vs", "identity ! videoconvert ! ${encoder.x264()} ! tee name=relay " +
             "! queue ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0 relay. ! queue ! fakesink",
     )
 

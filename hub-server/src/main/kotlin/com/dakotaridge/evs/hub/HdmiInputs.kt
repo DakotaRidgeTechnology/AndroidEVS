@@ -30,7 +30,7 @@ class HdmiInputs(
     private val width: Int = 1920,
     private val height: Int = 1080,
     private val fps: Int = 30,
-    private val bitrateKbps: Int = 6000,
+    private val encoder: LiveEncoder = LiveEncoder(),
     private val idleStopMs: Long = 10_000,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -123,8 +123,7 @@ class HdmiInputs(
         val camCaps = "image/jpeg,width=$width,height=$height;video/x-raw,width=$width,height=$height;image/jpeg;video/x-raw"
         val video = "v4l2src device=${card.device} do-timestamp=true ! $camCaps ! decodebin ! videoconvert ! videoscale ! videorate " +
             "! video/x-raw,format=I420,width=$width,height=$height,framerate=$fps/1,pixel-aspect-ratio=1/1 " +
-            "! x264enc tune=zerolatency speed-preset=ultrafast bitrate=$bitrateKbps key-int-max=${fps * 2} " +
-            "! video/x-h264,profile=constrained-baseline ! queue ! relay."
+            "! ${encoder.copy(fps = fps).x264()} ! queue ! relay."
         val audio = if (sound && card.alsa != null)
             " alsasrc device=plughw:CARD=${card.alsa},DEV=0 do-timestamp=true ! queue ! audioconvert ! audioresample " +
                 "! audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=128000 ! queue ! relay."

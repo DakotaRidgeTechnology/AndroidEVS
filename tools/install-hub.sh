@@ -129,7 +129,8 @@ sudo -u "$builder" git -C "$REPO" describe --always --dirty --tags > /opt/evs-hu
 # For "Update the hub" on the admin page: what this is, and where to update it from.
 sudo -u "$builder" git -C "$REPO" rev-parse HEAD > /opt/evs-hub.new/COMMIT 2>/dev/null || rm -f /opt/evs-hub.new/COMMIT
 sudo -u "$builder" git -C "$REPO" rev-parse --abbrev-ref HEAD > /opt/evs-hub.new/BRANCH 2>/dev/null || rm -f /opt/evs-hub.new/BRANCH
-printf 'REPO=%q\nOWNER=%q\n' "$REPO" "$builder" > /etc/evs/update.env
+write_update_env() { printf 'REPO=%q\nOWNER=%q\n' "$REPO" "$builder" > /etc/evs/update.env; }
+write_update_env
 rm -rf /opt/evs-hub.old; [ -d /opt/evs-hub ] && mv /opt/evs-hub /opt/evs-hub.old
 mv /opt/evs-hub.new /opt/evs-hub
 
@@ -149,6 +150,7 @@ systemctl start evs-cert.timer evs-backup.timer
 if [ -n "$restore" ]; then
   say "Restore"
   /opt/evs-hub/hub-restore.sh "$restore"
+  write_update_env   # this machine's checkout and user, not the old hub's
 fi
 sleep 3
 if systemctl is-active --quiet evs-hub.service && curl -fsS "http://127.0.0.1:$(. /etc/evs/hub.env; echo "${EVS_PORT:-8080}")/health" >/dev/null; then

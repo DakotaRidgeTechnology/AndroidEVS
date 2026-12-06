@@ -49,7 +49,8 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" "$file.part"' EXIT
 } > "$tmp/EVS-BACKUP"
 
 # The hub writes its files atomically, so a backup while it runs is consistent.
-tar -czf "$file.part" -C "$tmp" EVS-BACKUP -C "${ROOT:-/}" "${parts[@]}"
+# update.env says where this machine's checkout is: it belongs to the machine, not the backup.
+tar -czf "$file.part" --exclude=etc/evs/update.env -C "$tmp" EVS-BACKUP -C "${ROOT:-/}" "${parts[@]}"
 mv "$file.part" "$file"
 echo "Backup: $file ($(du -h "$file" | cut -f1))"
 

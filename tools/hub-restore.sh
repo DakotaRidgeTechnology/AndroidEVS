@@ -38,7 +38,9 @@ fi
 chmod 700 "$aside"
 echo "Previous settings and data moved to $aside"
 
-tar -xzf "$file" -C "${ROOT:-/}" --exclude=EVS-BACKUP --no-same-owner
+tar -xzf "$file" -C "${ROOT:-/}" --exclude=EVS-BACKUP --exclude=etc/evs/update.env --no-same-owner
+# This machine's updater settings (install-hub.sh wrote them) stay as they were.
+[ -f "$aside/etc/evs/update.env" ] && cp -p "$aside/etc/evs/update.env" "$ROOT/etc/evs/update.env"
 mkdir -p "$ROOT/var/lib/evs/media"
 
 # Ownership: user and group ids differ between machines.

@@ -203,12 +203,17 @@
   el("screenBtn").onclick = function () {
     if (live) { endScreen(); return; }
     var stream, pc;
-    navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, width: { max: 1920 }, height: { max: 1080 } }, audio: true })
+    navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } }, audio: true })
       .then(function (s) {
         stream = s;
         pc = new RTCPeerConnection();
         stream.getTracks().forEach(function (t) {
-          var tr = pc.addTransceiver(t, { direction: "sendonly", streams: [stream] });
+          // Sharp text and slides: keep the full resolution (drop frames instead), and let the
+          // browser use the LAN's bandwidth (its default for screens is low).
+          if (t.kind === "video" && "contentHint" in t) t.contentHint = "detail";
+          var init = { direction: "sendonly", streams: [stream] };
+          if (t.kind === "video") init.sendEncodings = [{ maxBitrate: 8000000, maxFramerate: 30 }];
+          var tr = pc.addTransceiver(t, init);
           // H.264 first: the boxes decode it in hardware.
           if (t.kind === "video" && tr.setCodecPreferences && RTCRtpSender.getCapabilities) {
             var c = RTCRtpSender.getCapabilities("video").codecs;
@@ -232,6 +237,11 @@
         return r.text().then(function (sdp) { return pc.setRemoteDescription({ type: "answer", sdp: sdp }); });
       })
       .then(function () {
+        pc.getSenders().forEach(function (s) {
+          if (!s.track || s.track.kind !== "video") return;
+          var p = s.getParameters(); p.degradationPreference = "maintain-resolution";
+          s.setParameters(p).catch(function () {});
+        });
         say("msg", "Your screen is on the displays", "ok"); screenButton(true);
         pc.onconnectionstatechange = function () {
           if (pc.connectionState === "failed") { endScreen(true); say("msg", "The connection to the screens dropped. Try again.", "err"); }

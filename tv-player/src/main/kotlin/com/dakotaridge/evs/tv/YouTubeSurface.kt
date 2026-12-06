@@ -30,6 +30,9 @@ fun YouTubeSurface(app: EvsTvApp, s: Screen.YouTube) = key(s) {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
+                // Honour the page's width=1920 viewport (YouTube sizes its quality to the player).
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
                 webViewClient = WebViewClient()
                 webChromeClient = WebChromeClient()
                 addJavascriptInterface(HubClock(app.engine), "EVS")

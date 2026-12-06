@@ -39,11 +39,20 @@ class AirPlayTest {
         }
         val a = AirPlay(binary = fake.path)
         try {
+            // Each step waits until the fake receivers have really started (processes start
+            // asynchronously; one stopped before it ran wouldn't have logged itself).
+            fun started(n: Int) {
+                val until = System.currentTimeMillis() + 10_000
+                while ((if (log.exists()) log.readLines().size else 0) < n && System.currentTimeMillis() < until) Thread.sleep(20)
+            }
             a.apply(a.specs(listOf("perimeter" to "Perimeter", "conference_room" to "Conference room"), "1111"))
+            started(2)
             a.apply(a.specs(listOf("perimeter" to "Perimeter", "conference_room" to "Conference room"), "1111")) // no change
             a.apply(a.specs(listOf("perimeter" to "Perimeter"), "2222"))
-            Thread.sleep(500)
-            assertEquals(listOf("Perimeter 1111", "Conference room 1111", "Perimeter 2222"), log.readLines())
+            started(3)
+            Thread.sleep(300) // nothing more should start
+            assertEquals(setOf("Perimeter 1111", "Conference room 1111"), log.readLines().take(2).toSet())
+            assertEquals(listOf("Perimeter 2222"), log.readLines().drop(2))
             assertEquals(listOf("perimeter"), a.active().map { it.zoneId })
         } finally {
             a.stopAll()

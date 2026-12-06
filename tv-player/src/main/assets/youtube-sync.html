@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html><head>
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page is 1920 CSS pixels wide (the app turns on the wide viewport), so YouTube sees a
+     1080p-sized player and sends 1080p, not the ~540p it picks for the WebView's default size. -->
+<meta name="viewport" content="width=1920">
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{border:0;width:100%;height:100%}</style>
 </head><body>
 <div id="p"></div>
