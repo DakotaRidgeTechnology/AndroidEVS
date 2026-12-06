@@ -63,12 +63,18 @@ class HubUpdate(
         val runningSince = st?.takeIf { it.firstOrNull() == "running" }?.getOrNull(1)?.toLongOrNull()?.times(1000)
         val running = (flag.exists() && System.currentTimeMillis() - flag.lastModified() < 10 * 60_000) ||
             (runningSince != null && System.currentTimeMillis() - runningSince < 60 * 60_000)
+        var last = st?.firstOrNull()?.takeIf { it != "running" }
+        val lastAt = st?.getOrNull(1)?.toLongOrNull()?.times(1000)
+        // A failed update from before this hub was installed (e.g. then fixed by running
+        // install-hub.sh by hand) is history: don't show it.
+        val installedAt = File(home, "COMMIT").takeIf { it.exists() }?.lastModified()
+        if (last == "failed" && lastAt != null && installedAt != null && lastAt < installedAt) last = null
         return Status(
             available = available, commit = read("COMMIT"), branch = read("BRANCH"),
             running = running,
-            last = st?.firstOrNull()?.takeIf { it != "running" },
-            lastAt = st?.getOrNull(1)?.toLongOrNull()?.times(1000),
-            log = logFile.takeIf { it.exists() }?.readLines()?.takeLast(40)?.joinToString("\n"),
+            last = last,
+            lastAt = lastAt.takeIf { last != null },
+            log = logFile.takeIf { it.exists() && (running || last != null) }?.readLines()?.takeLast(40)?.joinToString("\n"),
         )
     }
 

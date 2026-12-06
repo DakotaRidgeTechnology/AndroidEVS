@@ -79,4 +79,17 @@ class HubUpdateTest {
         again.logout(s)
         assertFalse(AdminAuth(dir).isValid(s))
     }
+
+    @Test
+    fun aFailureFromBeforeThisInstallIsntShown() {
+        val (home, data) = installedHub()
+        val now = System.currentTimeMillis()
+        File(home, "COMMIT").setLastModified(now)                                       // installed now...
+        File(data, "hub-update.status").writeText("failed ${(now - 3_600_000) / 1000}\n") // ...after an hour-old failure
+        File(data, "hub-update.log").writeText("sudo: user 'avhub' not found\n")
+        val s = HubUpdate(home, data, token = { null }).status()
+        assertNull(s.last); assertNull(s.log)
+        File(data, "hub-update.status").writeText("failed ${(now + 5_000) / 1000}\n")    // a newer failure is shown
+        assertEquals("failed", HubUpdate(home, data, token = { null }).status().last)
+    }
 }
