@@ -12,6 +12,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondFile
 import com.dakotaridge.evs.protocol.Target
@@ -172,6 +173,13 @@ fun Application.hubModule(
     routing {
         get("/health") { call.respondText("ok") }
         get("/") { call.respondText(guestPageHtml(publicHost, standby.current?.takeIf { it.kind == StandbyInfo.Kind.IMAGE }?.path, fleet.theme), ContentType.Text.Html) }
+        // What a TV's screen shows (the tablet's tiles, the admin page). LAN only, like /api/fleet.
+        get("/api/thumb/{id}") {
+            val jpeg = fleet.thumbnail(call.parameters["id"] ?: "") ?: return@get call.respond(HttpStatusCode.NotFound)
+            // Asked for with ?v=<thumbVersion>: a new picture has a new address.
+            call.response.header(HttpHeaders.CacheControl, if (call.request.queryParameters["v"] != null) "private, max-age=3600" else "no-cache")
+            call.respondBytes(jpeg, ContentType.Image.JPEG)
+        }
         get("/api/fleet") {
             call.respondText(
                 EvsJson.encodeToString(ListSerializer(TvStatus.serializer()), fleet.snapshot()),
@@ -271,6 +279,10 @@ private suspend fun DefaultWebSocketServerSession.handleSession(fleet: Fleet, pr
                     fleet.controllerConnected(peer)
                 }
                 msg is Message.StatusReport && tvId != null -> fleet.statusReport(tvId, msg.playback)
+                msg is Message.Thumbnail && tvId != null ->
+                    runCatching { java.util.Base64.getDecoder().decode(msg.jpegBase64) }.getOrNull()
+                        ?.takeIf { it.size >= 3 && it[0] == 0xFF.toByte() && it[1] == 0xD8.toByte() } // a JPEG
+                        ?.let { fleet.thumbnail(tvId!!, it) }
                 // Scenes are the programs' business (they call the fleet, never the other way round).
                 isController && msg is Message.RecallScene -> programs.recall(msg.id)?.let { peer.send(Message.Error(it)) }
                 isController && msg is Message.SaveScene ->

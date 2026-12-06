@@ -140,4 +140,30 @@ class TabletScreenshots {
     @Test fun scenes() = shot("tablet-13-scenes", programmed, scenes = true)
 
     @Test fun sound() = shot("tablet-14-sound", programmed, sound = true)
+
+    /** A stand-in for a TV's picture of its screen: the logo on its background, or a "video" frame. */
+    private fun frame(logo: Boolean, hue: Int): androidx.compose.ui.graphics.ImageBitmap {
+        val b = android.graphics.Bitmap.createBitmap(480, 270, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        if (logo) {
+            c.drawColor(0xFF0B1120.toInt())
+            val src = javaClass.getResourceAsStream("/acme-logo.png")!!.readBytes().let { decodeSmall(it, 640)!! }
+            val w = 480 * 0.6f; val h = w * src.height / src.width
+            c.drawBitmap(src, null, android.graphics.RectF((480 - w) / 2, (270 - h) / 2, (480 + w) / 2, (270 + h) / 2), null)
+        } else {
+            val p = android.graphics.Paint().apply {
+                shader = android.graphics.LinearGradient(0f, 0f, 480f, 270f, android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), 0.45f, 0.75f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf((hue + 40f) % 360, 0.6f, 0.25f)), android.graphics.Shader.TileMode.CLAMP)
+            }
+            c.drawRect(0f, 0f, 480f, 270f, p)
+            // A house's roof line, so it reads as a walkthrough frame.
+            val roof = android.graphics.Paint().apply { color = 0xCCFFFFFF.toInt(); strokeWidth = 6f; style = android.graphics.Paint.Style.STROKE }
+            c.drawLine(140f, 170f, 240f, 90f, roof); c.drawLine(240f, 90f, 340f, 170f, roof); c.drawRect(165f, 170f, 315f, 230f, roof)
+        }
+        return b.asImageBitmap()
+    }
+
+    @Test fun liveTiles() = shot("tablet-15-screen-pictures", studio.copy(thumbnails = studio.fleet.mapIndexed { i, tv ->
+        tv.tvId to frame(logo = tv.playback.source == null, hue = 30 + i * 45)
+    }.toMap()))
 }

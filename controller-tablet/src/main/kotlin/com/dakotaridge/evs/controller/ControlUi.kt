@@ -35,6 +35,10 @@ data class ControlUiState(
     val playlists: List<PlaylistInfo> = emptyList(),
     /** Saved scenes, in order. */
     val scenes: List<Scene> = emptyList(),
+    /** This app's build number (shown under Hub…). */
+    val appBuild: Long = 0,
+    /** The latest picture of each TV's screen, by TV id. */
+    val thumbnails: Map<String, ImageBitmap> = emptyMap(),
 ) {
     fun zoneName(id: String?): String = zones.firstOrNull { it.id == id }?.name ?: "Unassigned"
 
@@ -71,6 +75,8 @@ interface ControlActions {
 
     /** Install the newer build of this app from the hub. */
     fun updateApp() {}
+    /** Ask the hub now whether it has a newer build of this app. */
+    fun checkForAppUpdate() {}
 
     /** Put every screen in a scene back the way it was saved. */
     fun recallScene(id: String) {}

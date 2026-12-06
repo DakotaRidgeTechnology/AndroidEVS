@@ -90,10 +90,17 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     private val updater = AppUpdater(app) { hubHttp() }
     private val _update = MutableStateFlow<AppUpdateOffer?>(null)
 
-    private suspend fun checkForUpdate() {
+    private suspend fun checkForUpdate(say: Boolean = false) {
         if (_update.value?.busy == true) return
-        runCatching { updater.check() }.onSuccess { code -> _update.value = code?.let { AppUpdateOffer(it) } }
+        runCatching { updater.check() }
+            .onSuccess { code ->
+                _update.value = code?.let { AppUpdateOffer(it) }
+                if (say) _errors.emit(if (code != null) "Build $code is on the hub: tap Update app at the top" else "This is the newest build the hub has (${updater.installed})")
+            }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; if (say) _errors.emit("Couldn't reach the hub: ${it.message}") }
     }
+
+    override fun checkForAppUpdate() { viewModelScope.launch { checkForUpdate(say = true) } }
 
     init {
         // On every (re)connection to the hub, and every half hour.
@@ -141,12 +148,35 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     val scenes: StateFlow<List<com.dakotaridge.evs.protocol.Scene>> = hub.incoming.filterIsInstance<Message.Scenes>()
         .map { it.scenes }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** The latest picture of each TV's screen, fetched from the hub when a TV sends a new one. */
+    private val thumbnails = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    private val thumbLoaded = HashMap<String, Long>()
+
+    init {
+        viewModelScope.launch {
+            fleet.collect { tvs ->
+                for (tv in tvs) {
+                    if (tv.thumbVersion == 0L || thumbLoaded[tv.tvId] == tv.thumbVersion) continue
+                    thumbLoaded[tv.tvId] = tv.thumbVersion
+                    val id = tv.tvId
+                    viewModelScope.launch {
+                        runCatching {
+                            val bytes = client.get("${hubHttp()}/api/thumb/${java.net.URLEncoder.encode(id, "UTF-8")}?v=${tv.thumbVersion}").bodyAsBytes()
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { decodeSmall(bytes, 480)?.asImageBitmap() }
+                        }.getOrNull()?.let { img -> thumbnails.value = thumbnails.value + (id to img) }
+                    }
+                }
+            }
+        }
+    }
+
     val uiState: StateFlow<ControlUiState> = combine(
         combine(connected, connectionError, fleet, ::Triple),
         standby, uploading, schedules, combine(zones, standbyImage, _update, library, scenes, ::Rest),
     ) { (c, err, f), sb, up, sch, r ->
-        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, r.zones, r.standbyImage, r.update, r.library.videos, r.library.playlists, r.scenes)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
+        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, r.zones, r.standbyImage, r.update, r.library.videos, r.library.playlists, r.scenes,
+            appBuild = updater.installed)
+    }.combine(thumbnails) { st, th -> st.copy(thumbnails = th) }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
 
     override fun send(target: Target, source: MediaSource, loop: Boolean) {
         hub.send(Message.SendContent(target, source, synced = true, loop = loop))

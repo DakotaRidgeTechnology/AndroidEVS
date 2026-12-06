@@ -246,7 +246,7 @@ private fun Header(
             TextButton(onClick = { standbyOpen.value = true }) { Text("Standby screen") }
             TextButton(onClick = { schedulesOpen.value = true }) { Text("Schedule") }
             TextButton(onClick = { editing.value = true; clearSelection() }) { Text("Edit layout") }
-            HubAddressButton(state.hubUrl, actions)
+            HubAddressButton(state, actions)
             state.update?.let { u ->
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = actions::updateApp, enabled = !u.busy) { Text(if (u.busy) "Updating…" else "Update app") }
@@ -449,6 +449,22 @@ private fun Screen(tv: TvStatus, status: TileStatus, state: ControlUiState, comp
     val source = tv.playback.source
     val big = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
     val pad = if (compact) 8.dp else 14.dp
+    // The TV's own picture of its screen, when it sends one (players from this version on).
+    val thumb = state.thumbnails[tv.tvId]
+    if (thumb != null && status in setOf(TileStatus.STANDBY, TileStatus.PLAYING, TileStatus.SHOWING)) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.BottomStart) {
+            Image(thumb, "What ${tv.name} shows", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (source != null) Box(
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6060A12)))),
+            ) {
+                Column(Modifier.padding(start = pad, end = pad, top = pad * 2, bottom = pad)) {
+                    if (!compact) Text(kindLabel(source), style = MaterialTheme.typography.labelLarge, color = EvsColors.standby)
+                    Text(shortTitle(source), style = big, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        return
+    }
     when (status) {
         TileStatus.STANDBY -> Box(Modifier.fillMaxSize().background(EvsColors.screenDark), contentAlignment = Alignment.Center) {
             val logo = state.standbyImage
@@ -693,7 +709,8 @@ private fun Modifier.standbyLogo(logo: androidx.compose.ui.graphics.ImageBitmap)
 
 /** Set the hub address by hand when it can't be found automatically. */
 @Composable
-private fun HubAddressButton(hubUrl: String, actions: ControlActions) {
+private fun HubAddressButton(state: ControlUiState, actions: ControlActions) {
+    val hubUrl = state.hubUrl
     var open by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     TextButton(onClick = { text = hubUrl; open = true }) { Text("Hub…") }
@@ -704,6 +721,13 @@ private fun HubAddressButton(hubUrl: String, actions: ControlActions) {
             Column {
                 Text("Normally found automatically. Enter it only if the hub isn't found, e.g. ws://192.168.1.10:8080/ws")
                 OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                // Updates normally show up by themselves ("Update app" at the top) when the hub
+                // has a newer build; this asks now.
+                HorizontalDivider(Modifier.padding(vertical = 16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("EVS Control build ${state.appBuild}", modifier = Modifier.weight(1f), color = EvsColors.muted)
+                    OutlinedButton(onClick = { actions.checkForAppUpdate() }) { Text("Check for updates") }
+                }
             }
         },
         confirmButton = { TextButton(onClick = { actions.setHubAddress(text.trim()); open = false }) { Text("Save") } },

@@ -157,6 +157,8 @@ data class TvStatus(
     val playback: PlaybackState = PlaybackState(),
     /** Place within its zone, left to right. */
     val position: Int = 0,
+    /** Changes when the TV sends a new picture of its screen (GET /api/thumb/<tvId>); 0: none yet. */
+    val thumbVersion: Long = 0,
 )
 
 /** The company standby screen (logo image or looping video) shown when nothing is playing. */

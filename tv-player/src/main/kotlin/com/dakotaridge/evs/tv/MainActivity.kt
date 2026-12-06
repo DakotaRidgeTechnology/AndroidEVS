@@ -8,6 +8,10 @@ import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +62,8 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyHubExtra(intent)
         setContent { TvScreen(app) }
+        // Pictures of this screen for the tablet's tiles, while the player is in front.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { ScreenGrab.run(this@MainActivity, app) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -142,9 +148,10 @@ private fun VideoSurface(app: EvsTvApp) {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 player = app.player
+                ScreenGrab.video = videoSurfaceView as? android.view.SurfaceView
             }
         },
-        onRelease = { it.player = null },
+        onRelease = { if (ScreenGrab.video === it.videoSurfaceView) ScreenGrab.video = null; it.player = null },
     )
 }
 
@@ -350,8 +357,11 @@ private fun StandbyVideo(file: File) {
     DisposableEffect(player) { onDispose { player.release() } }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
-        factory = { PlayerView(it).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player } },
-        onRelease = { it.player = null },
+        factory = { PlayerView(it).apply {
+            useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player
+            ScreenGrab.video = videoSurfaceView as? android.view.SurfaceView
+        } },
+        onRelease = { if (ScreenGrab.video === it.videoSurfaceView) ScreenGrab.video = null; it.player = null },
     )
 }
 

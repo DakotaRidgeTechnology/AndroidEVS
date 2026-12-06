@@ -255,6 +255,15 @@ screens left out of a scene keep what they show. **Scene times** recall a scene 
 e.g. *Client walkthroughs* at 8:00 on weekdays (displays on and off stay on the tablet's
 *Display schedule*).
 
+**Screen pictures:** each screen sends the hub a small picture of what it shows every 10
+seconds (3 seconds after it changes), so the tablet's tiles and the admin page's Screens
+tab show the real thing: the standby logo, the walkthrough playing, a web page. A guest
+casting from another app can't be pictured; that tile says so instead.
+
+**Updating the tablet app:** when the hub has a newer build (after *Apps & updates* on the
+admin page), **Update app** appears at the top of the tablet's screen. *Hub…* shows the
+app's build and has *Check for updates* to ask straight away.
+
 **Sound:** the tablet's **Sound** (and the admin page's Screens tab): louder, quieter and
 mute, for all TVs, a zone or one screen. Louder and quieter change the TV's own volume over
 HDMI-CEC, as with its remote (provisioning turns this on; screens provisioned before need

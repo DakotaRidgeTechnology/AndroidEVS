@@ -169,10 +169,26 @@ class Fleet(
         s to if (e.lastSeen <= 0L || e.lastSeen < startedAt) startedWallMs else wallNowMs - (now() - e.lastSeen)
     }
 
+    /** The latest picture of each TV's screen: version (changes with the picture) and JPEG. */
+    private val thumbs = HashMap<String, Pair<Long, ByteArray>>()
+    private var thumbCounter = 0L
+
+    /** A TV's picture of its own screen. Same picture again: nothing to tell anyone. */
+    @Synchronized
+    fun thumbnail(tvId: String, jpeg: ByteArray) {
+        if (tvId !in tvs || jpeg.size > MAX_THUMB_BYTES) return
+        if (thumbs[tvId]?.second?.contentEquals(jpeg) == true) return
+        thumbs[tvId] = ++thumbCounter to jpeg
+        broadcastFleet()
+    }
+
+    @Synchronized
+    fun thumbnail(tvId: String): ByteArray? = thumbs[tvId]?.second
+
     @Synchronized
     fun snapshot(): List<TvStatus> {
         val zoneOrder = zones.withIndex().associate { (i, z) -> z.id to i }
-        return tvs.values.map { it.status }
+        return tvs.values.map { e -> e.status.copy(thumbVersion = thumbs[e.status.tvId]?.first ?: 0) }
             .sortedWith(compareBy<TvStatus>({ zoneOrder[it.zone] ?: Int.MAX_VALUE }, { it.position }).then(compareBy(naturalOrder) { it.name }))
     }
 
@@ -356,7 +372,7 @@ class Fleet(
             is Message.ForgetTv -> {
                 val entry = tvs[msg.tvId] ?: return "Unknown TV ${msg.tvId}"
                 assignments -= msg.tvId
-                if (entry.peer == null) tvs -= msg.tvId
+                if (entry.peer == null) { tvs -= msg.tvId; thumbs -= msg.tvId }
                 else entry.status = entry.status.copy(name = newName(msg.tvId), zone = null, position = Int.MAX_VALUE)
                 saveAssignments()
                 broadcastFleet()
@@ -478,3 +494,6 @@ class Fleet(
         writeAtomically(assignmentsFile ?: return, EvsJson.encodeToString(assignmentsSerializer, assignments))
     }
 }
+
+/** A screen picture is a small JPEG (about 20 KB); anything much bigger is refused. */
+const val MAX_THUMB_BYTES = 256 * 1024

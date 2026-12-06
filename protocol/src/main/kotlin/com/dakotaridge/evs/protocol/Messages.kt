@@ -17,6 +17,10 @@ sealed interface Message {
     @Serializable @SerialName("status_report")
     data class StatusReport(val playback: PlaybackState) : Message
 
+    /** A small JPEG of what this TV's screen shows now, for the tablet's tiles. */
+    @Serializable @SerialName("thumbnail")
+    data class Thumbnail(val jpegBase64: String) : Message
+
     // ---- controller -> hub ----
     @Serializable @SerialName("controller_connect")
     data class ControllerConnect(val name: String) : Message
