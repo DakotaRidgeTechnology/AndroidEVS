@@ -113,6 +113,8 @@ fun ControlScreen(
     compact: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
     videosOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     initialVideo: LibraryVideo? = null,
+    scenesOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
+    soundOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     val fleet = state.fleet
     var selected by remember { mutableStateOf(initialSelected) }
@@ -125,7 +127,11 @@ fun ControlScreen(
     var picked by remember { mutableStateOf(initialVideo) }
     // As the hub has it now: renamed meanwhile, the new title; deleted, back to the link box.
     val video = picked?.let { p -> state.videos.firstOrNull { it.id == p.id } }
-    val send = Sender(video?.source ?: parsed, loop, actions)
+    // Or a playlist, as it is now.
+    var pickedList by remember { mutableStateOf<String?>(null) }
+    val playlist = pickedList?.let { id -> state.playlists.firstOrNull { it.id == id } }?.let { playlistSource(state, it) }
+    val chosen = video?.let { "Video" to it.title } ?: playlist?.let { "Playlist" to it.title }
+    val send = Sender(video?.source ?: playlist ?: parsed, loop, actions)
     // Back: first clears the selected screens, or leaves Edit layout; only then leaves the app.
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty() || editing.value) {
         if (selected.isNotEmpty()) selected = emptySet() else editing.value = false
@@ -133,11 +139,11 @@ fun ControlScreen(
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 20.dp).fillMaxSize()) {
-            Header(state, actions, editing, schedulesOpen, standbyOpen, compact) { selected = emptySet() }
+            Header(state, actions, editing, schedulesOpen, standbyOpen, compact, scenesOpen, soundOpen) { selected = emptySet() }
             if (editing.value) {
                 EditBar(state, actions)
             } else {
-                SendBar(input, parsed, video, { picked = null }, state.videos.size, { videosOpen.value = true },
+                SendBar(input, parsed, chosen, { picked = null; pickedList = null }, state.videos.size, { videosOpen.value = true },
                     loop, { loop = it }, selected, send, actions) { selected = emptySet() }
             }
             HorizontalDivider(Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -207,7 +213,10 @@ fun ControlScreen(
     }
     if (schedulesOpen.value) SchedulesDialog(state, actions) { schedulesOpen.value = false }
     if (standbyOpen.value) StandbyDialog(state, actions) { standbyOpen.value = false }
-    if (videosOpen.value) VideosDialog(state, { picked = it; videosOpen.value = false }) { videosOpen.value = false }
+    if (videosOpen.value) VideosDialog(state, { picked = it; pickedList = null; videosOpen.value = false },
+        { pickedList = it.id; picked = null; videosOpen.value = false }) { videosOpen.value = false }
+    if (scenesOpen.value) ScenesDialog(state, actions) { scenesOpen.value = false }
+    if (soundOpen.value) SoundDialog(state, actions) { soundOpen.value = false }
     editTv?.let { id -> fleet.firstOrNull { it.tvId == id } }?.let { tv -> TvEditDialog(tv, state, actions) { editTv = null } }
 }
 
@@ -220,7 +229,8 @@ private class Sender(val source: MediaSource?, val loop: Boolean, val actions: C
 @Composable
 private fun Header(
     state: ControlUiState, actions: ControlActions, editing: MutableState<Boolean>,
-    schedulesOpen: MutableState<Boolean>, standbyOpen: MutableState<Boolean>, compact: MutableState<Boolean>, clearSelection: () -> Unit,
+    schedulesOpen: MutableState<Boolean>, standbyOpen: MutableState<Boolean>, compact: MutableState<Boolean>,
+    scenesOpen: MutableState<Boolean>, soundOpen: MutableState<Boolean>, clearSelection: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (editing.value) "Edit layout" else "EVS Control", style = MaterialTheme.typography.headlineSmall)
@@ -230,6 +240,8 @@ private fun Header(
         if (editing.value) {
             Button(onClick = { editing.value = false }) { Text("Done") }
         } else {
+            FilledTonalButton(onClick = { scenesOpen.value = true }) { Text("Scenes") }
+            TextButton(onClick = { soundOpen.value = true }) { Text("Sound") }
             TextButton(onClick = { compact.value = !compact.value }) { Text(if (compact.value) "Large view" else "Compact view") }
             TextButton(onClick = { standbyOpen.value = true }) { Text("Standby screen") }
             TextButton(onClick = { schedulesOpen.value = true }) { Text("Schedule") }
@@ -259,7 +271,7 @@ private fun HubPill(state: ControlUiState) {
 /** Paste a link, then send it with a zone's "Show here", or to the TVs tapped. */
 @Composable
 private fun SendBar(
-    input: MutableState<String>, parsed: MediaSource?, video: LibraryVideo?, clearVideo: () -> Unit,
+    input: MutableState<String>, parsed: MediaSource?, video: Pair<String, String>?, clearVideo: () -> Unit,
     videoCount: Int, openVideos: () -> Unit, loop: Boolean, setLoop: (Boolean) -> Unit,
     selected: Set<String>, send: Sender, actions: ControlActions, clearSelection: () -> Unit,
 ) {
@@ -268,13 +280,13 @@ private fun SendBar(
             Text("Videos ($videoCount)", style = MaterialTheme.typography.bodyLarge)
         }
         if (video != null) OutlinedTextField(
-            value = video.title,
+            value = video.second,
             onValueChange = {},
             readOnly = true,
             modifier = Modifier.weight(1f),
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge,
-            leadingIcon = { Pill("Video", EvsColors.primary, Modifier.padding(start = 12.dp)) },
+            leadingIcon = { Pill(video.first, EvsColors.primary, Modifier.padding(start = 12.dp)) },
             trailingIcon = { TextButton(onClick = clearVideo, modifier = Modifier.padding(end = 4.dp)) { Text("Clear") } },
             shape = RoundedCornerShape(12.dp),
         ) else OutlinedTextField(
@@ -549,6 +561,7 @@ internal fun kindLabel(source: MediaSource): String = when (source) {
     is MediaSource.WebPage -> "Web page"
     is MediaSource.HubImage -> "Photo"
     is MediaSource.LiveStream -> "Live"
+    is MediaSource.Playlist -> "Playlist"
 }
 
 /** A title that fits a tile: file names without folders, pages without the scheme. */
@@ -559,6 +572,7 @@ internal fun shortTitle(source: MediaSource): String = when (source) {
     is MediaSource.WebPage -> source.title.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
     is MediaSource.HubImage -> source.title.substringAfterLast('/')
     is MediaSource.LiveStream -> source.title
+    is MediaSource.Playlist -> source.title
 }
 
 internal fun formatSize(bytes: Long): String = when {
@@ -615,7 +629,7 @@ private fun StandbyDialog(state: ControlUiState, actions: ControlActions, onClos
  * "Show here" or on the TVs tapped, like a pasted link; each row says where it's on now.
  */
 @Composable
-private fun VideosDialog(state: ControlUiState, onPick: (LibraryVideo) -> Unit, onClose: () -> Unit) {
+private fun VideosDialog(state: ControlUiState, onPick: (LibraryVideo) -> Unit, onPickList: (com.dakotaridge.evs.protocol.PlaylistInfo) -> Unit, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -625,6 +639,29 @@ private fun VideosDialog(state: ControlUiState, onPick: (LibraryVideo) -> Unit, 
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Pick one, then tap \"Show here\" on a zone, or tap TVs and \"Show on selected\". Add videos on the hub's admin page.",
                     style = MaterialTheme.typography.bodyLarge, color = EvsColors.muted)
+                // Playlists first: a set of walkthroughs one after another.
+                for (p in state.playlists) {
+                    val src = playlistSource(state, p) ?: continue
+                    val on = state.fleet.filter { it.online && (it.playback.source as? MediaSource.Playlist)?.id == p.id }.map { it.name }
+                    Card(
+                        onClick = { onPickList(p) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    ) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Pill("Playlist", EvsColors.primary)
+                                Spacer(Modifier.width(10.dp))
+                                Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(src.items.joinToString(" → ") { it.title }, style = MaterialTheme.typography.bodyMedium,
+                                color = EvsColors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (on.isNotEmpty()) Text("▶ On " + on.joinToString(", "), style = MaterialTheme.typography.bodyMedium,
+                                color = EvsColors.playing, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
                 for (v in state.videos) {
                     val on = state.fleet.filter { it.online && (it.playback.source as? MediaSource.HubFile)?.path == v.path }.map { it.name }
                     Card(

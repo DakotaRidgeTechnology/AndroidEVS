@@ -112,6 +112,9 @@ function hubClock() {
 setInterval(function () { if (window.EVS) hubOffset = window.EVS.hubNow() - performance.now(); }, 1000);
 
 var sync, ytPlayer;
+// Sound off from the tablet (the app calls evsMute; CONFIG.muted at the start).
+var evsMuted = !!CONFIG.muted;
+function evsMute(m) { evsMuted = m; if (ytPlayer && ytPlayer.mute) { if (m) ytPlayer.mute(); else ytPlayer.unMute(); } }
 function onYouTubeIframeAPIReady() {
   ytPlayer = new YT.Player("p", {
     videoId: CONFIG.videoId,
@@ -126,7 +129,7 @@ function onYouTubeIframeAPIReady() {
         e.target.playVideo();
         var tries = 0;
         (function ready() {
-          if (e.target.getDuration() > 0 || ++tries > 20) { e.target.unMute(); sync.attach(e.target); } else setTimeout(ready, 200);
+          if (e.target.getDuration() > 0 || ++tries > 20) { if (!evsMuted) e.target.unMute(); sync.attach(e.target); } else setTimeout(ready, 200);
         })();
       },
       onError: function (e) { console.log("evs-yt: error " + e.data); }

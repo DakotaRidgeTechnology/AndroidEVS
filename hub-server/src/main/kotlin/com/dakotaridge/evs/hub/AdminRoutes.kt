@@ -33,12 +33,14 @@ class AdminContext(
     val hubVersion: String = "dev",
     val certInfo: String? = null,
     val hubUpdate: HubUpdate? = null,
+    val alerts: Alerts? = null,
 )
 
 const val ADMIN_COOKIE = "evs_admin"
 private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 @Serializable private data class SetupReq(val code: String = "", val password: String = "", val old: String = "")
+@Serializable private data class AdminAlerts(val settings: AlertSettings, val hasPassword: Boolean, val recent: List<Alerts.Sent>)
 @Serializable private data class LoginReq(val password: String = "")
 @Serializable private data class Me(val hasPassword: Boolean, val loggedIn: Boolean)
 @Serializable private data class TvReq(val id: String, val name: String? = null, val zone: String? = null)
@@ -49,8 +51,22 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class TokenReq(val token: String = "")
 @Serializable private data class HdmiReq(val id: String, val zone: String? = null, val name: String? = null, val on: Boolean? = null)
 @Serializable private data class VideoReq(val id: String, val title: String? = null, val on: Boolean? = null, val by: Int? = null,
+    val zone: String? = null, val tv: String? = null, val link: String? = null)
+@Serializable data class AdminVideoView(val id: String, val title: String, val size: Long, val addedAt: Long, val guests: Boolean, val showingOn: List<String>,
+    val durationMs: Long = 0, val overlay: Boolean = false, val link: String? = null)
+@Serializable private data class PlaylistReq(val id: String? = null, val name: String = "", val videoIds: List<String> = emptyList(),
     val zone: String? = null, val tv: String? = null)
-@Serializable data class AdminVideoView(val id: String, val title: String, val size: Long, val addedAt: Long, val guests: Boolean, val showingOn: List<String>)
+/** [choice]: "leave", "standby", "video:<id>", "playlist:<id>", "keep" (what it has). */
+@Serializable private data class SceneReq(val id: String? = null, val name: String = "", val by: Int? = null,
+    val tvId: String? = null, val choice: String? = null)
+@Serializable private data class VolumeReq(val zone: String? = null, val tv: String? = null, val change: com.dakotaridge.evs.protocol.VolumeChange, val steps: Int = 1)
+@Serializable data class AdminSceneScreen(val tvId: String, val choice: String, val label: String)
+@Serializable data class AdminScene(val id: String, val name: String, val screens: List<AdminSceneScreen>)
+@Serializable data class AdminPrograms(
+    val playlists: List<com.dakotaridge.evs.protocol.PlaylistInfo>,
+    val scenes: List<AdminScene>,
+    val schedules: List<com.dakotaridge.evs.protocol.SceneSchedule>,
+)
 @Serializable data class AdminLibrary(val videos: List<AdminVideoView>, val freeBytes: Long)
 @Serializable data class HdmiList(val available: Boolean, val inputs: List<HdmiInputs.View>)
 @Serializable private data class AReply(val ok: Boolean, val message: String? = null)
@@ -59,6 +75,7 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val id: String, val name: String, val zone: String?, val online: Boolean, val address: String?,
     val appVersion: String?, val model: String, val showing: String?, val displayOn: Boolean,
     val liveStats: String? = null,
+    val muted: Boolean = false,
 )
 @Serializable data class AdminZoneView(val id: String, val name: String, val guests: Boolean, val tvs: Int)
 @Serializable data class AdminHubView(
@@ -88,6 +105,7 @@ fun Route.adminRoutes(
     airplay: AirPlay?,
     hdmi: HdmiInputs? = null,
     library: VideoLibrary? = null,
+    programs: Programs? = null,
 ) {
     get("/admin") { call.respondText(adminPageHtml(), ContentType.Text.Html) }
 
@@ -139,7 +157,7 @@ fun Route.adminRoutes(
             zones = fleet.zones.map { z -> AdminZoneView(z.id, z.name, z.guestsAllowed, tvs.count { it.status.zone == z.id }) },
             tvs = tvs.map { t ->
                 val s = t.status
-                AdminTvView(s.tvId, s.name, s.zone, s.online, t.address, t.appVersion, s.model, s.playback.source?.title, s.playback.displayOn, s.playback.liveStats)
+                AdminTvView(s.tvId, s.name, s.zone, s.online, t.address, t.appVersion, s.model, s.playback.source?.title, s.playback.displayOn, s.playback.liveStats, s.playback.muted)
             },
             theme = fleet.theme, standby = standby.current, apps = ctx.apps.status(),
         )
@@ -293,7 +311,8 @@ fun Route.adminRoutes(
         val lib = library ?: return@get call.json(AdminLibrary.serializer(), AdminLibrary(emptyList(), 0))
         val tvs = fleet.snapshot().filter { it.online }
         call.json(AdminLibrary.serializer(), AdminLibrary(lib.list().map { v ->
-            AdminVideoView(v.id, v.title, v.size, v.addedAt, v.guests, tvs.filter { v.isShownBy(it.playback.source) }.map { it.name })
+            AdminVideoView(v.id, v.title, v.size, v.addedAt, v.guests, tvs.filter { v.isShownBy(it.playback.source) }.map { it.name },
+                v.durationMs, v.overlay, v.link)
         }, lib.freeBytes()))
     }
     put("/admin/api/library") {
@@ -315,6 +334,7 @@ fun Route.adminRoutes(
         when (call.parameters["action"]) {
             "rename" -> { lib.rename(v.id, r.title.orEmpty()); call.ok() }
             "guests" -> { lib.setGuests(v.id, r.on == true); call.ok() }
+            "overlay" -> { lib.setOverlay(v.id, r.on == true, r.link ?: v.link); call.ok() }
             "move" -> { lib.move(v.id, r.by ?: 0); call.ok() }
             "delete" -> {
                 // Screens playing it go back to standby first (the file is about to go).
@@ -328,6 +348,39 @@ fun Route.adminRoutes(
             }
             else -> call.no("Unknown action")
         }
+    }
+
+    // ---- playlists, scenes, scene schedules, sound ----
+    if (programs != null && library != null) programRoutes(fleet, library, programs, { allowed() }, { refuse() })
+    post("/admin/api/volume") {
+        if (!call.allowed()) return@post call.refuse()
+        val r = call.body(VolumeReq.serializer()) ?: return@post call.no("Bad request")
+        val target = r.tv?.let { Target.Tv(it) } ?: r.zone?.let { Target.InZone(it) } ?: Target.All
+        call.result(fleet.handleControl(Message.SetVolume(target, r.change, r.steps)))
+    }
+
+    // ---- alerts ----
+    get("/admin/api/alerts") {
+        if (!call.allowed()) return@get call.refuse()
+        val a = ctx.alerts ?: return@get call.no("Alerts are off on this hub")
+        // The mail password never leaves the hub; the page only learns whether one is saved.
+        call.json(AdminAlerts.serializer(), AdminAlerts(a.settings.copy(smtpPassword = ""), a.settings.smtpPassword.isNotEmpty(), a.recent()))
+    }
+    put("/admin/api/alerts") {
+        if (!call.allowed()) return@put call.refuse()
+        val a = ctx.alerts ?: return@put call.no("Alerts are off on this hub")
+        val r = call.body(AlertSettings.serializer()) ?: return@put call.no("Bad request")
+        if (r.webhookUrl.isNotBlank() && !(r.webhookUrl.startsWith("https://") || r.webhookUrl.startsWith("http://")))
+            return@put call.no("The web hook must be an https:// address")
+        a.save(r); call.ok()
+    }
+    post("/admin/api/alerts/test") {
+        if (!call.allowed()) return@post call.refuse()
+        val a = ctx.alerts ?: return@post call.no("Alerts are off on this hub")
+        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            a.send(listOf("This is a test alert from the EVS hub. Alerts are working."), test = true)
+        }
+        call.result(result.takeIf { "failed" in it || "no email" in it })
     }
 
     post("/admin/api/provision") {
@@ -347,6 +400,88 @@ fun Route.adminRoutes(
     get("/admin/api/provision") {
         if (!call.allowed()) return@get call.refuse()
         call.json(Provisioner.Job.serializer(), ctx.provisioner?.job() ?: Provisioner.Job(running = false))
+    }
+}
+
+private fun Route.programRoutes(
+    fleet: Fleet, library: VideoLibrary, programs: Programs,
+    allowed: ApplicationCall.() -> Boolean, refuse: suspend ApplicationCall.() -> Unit,
+) {
+    fun label(src: com.dakotaridge.evs.protocol.MediaSource?): Pair<String, String> {
+        if (src == null) return "standby" to "Standby screen"
+        val lib = library.list()
+        return when {
+            src is com.dakotaridge.evs.protocol.MediaSource.Playlist -> {
+                val p = programs.state.playlists.firstOrNull { it.id == src.id }
+                (if (p != null) "playlist:${p.id}" else "keep") to "Playlist: ${p?.name ?: src.title + " (deleted)"}"
+            }
+            src is com.dakotaridge.evs.protocol.MediaSource.HubFile && src.path.startsWith("library/") -> {
+                val v = lib.firstOrNull { it.path == src.path }
+                (if (v != null) "video:${v.id}" else "keep") to (v?.title ?: "${src.title} (deleted)")
+            }
+            else -> "keep" to src.title
+        }
+    }
+    fun view() = AdminPrograms(
+        programs.state.playlists,
+        programs.state.scenes.map { sc ->
+            AdminScene(sc.id, sc.name, sc.screens.map { s -> label(s.source).let { (c, l) -> AdminSceneScreen(s.tvId, c, l) } })
+        },
+        programs.state.schedules,
+    )
+    get("/admin/api/programs") {
+        if (!call.allowed()) return@get call.refuse()
+        call.json(AdminPrograms.serializer(), view())
+    }
+    post("/admin/api/playlists/{action}") {
+        if (!call.allowed()) return@post call.refuse()
+        val r = call.body(PlaylistReq.serializer()) ?: return@post call.no("Bad request")
+        try {
+            when (call.parameters["action"]) {
+                "save" -> { programs.savePlaylist(r.id, r.name, r.videoIds); call.ok() }
+                "delete" -> { programs.deletePlaylist(r.id ?: return@post call.no("Which playlist?")); call.ok() }
+                "play" -> {
+                    val p = programs.resolve(r.id ?: "") ?: return@post call.no("That playlist has no videos")
+                    val target = r.tv?.let { Target.Tv(it) } ?: r.zone?.let { Target.InZone(it) } ?: Target.All
+                    call.result(fleet.handleControl(Message.SendContent(target, p, synced = true, loop = true)))
+                }
+                else -> call.no("Unknown action")
+            }
+        } catch (e: IllegalArgumentException) { call.no(e.message ?: "Not accepted") }
+    }
+    post("/admin/api/scenes/{action}") {
+        if (!call.allowed()) return@post call.refuse()
+        val r = call.body(SceneReq.serializer()) ?: return@post call.no("Bad request")
+        try {
+            when (call.parameters["action"]) {
+                "save-current" -> { programs.saveCurrent(r.name, r.id); call.ok() }
+                "rename" -> { programs.renameScene(r.id ?: "", r.name); call.ok() }
+                "delete" -> { programs.deleteScene(r.id ?: ""); call.ok() }
+                "move" -> { programs.moveScene(r.id ?: "", r.by ?: 0); call.ok() }
+                "recall" -> call.result(programs.recall(r.id ?: ""))
+                "screen" -> {
+                    val id = r.id ?: return@post call.no("Which scene?")
+                    val tv = r.tvId ?: return@post call.no("Which screen?")
+                    val choice = r.choice ?: "leave"
+                    val src: com.dakotaridge.evs.protocol.MediaSource? = when {
+                        choice == "leave" -> { programs.setSceneScreen(id, com.dakotaridge.evs.protocol.SceneScreen(tv), remove = true); return@post call.ok() }
+                        choice == "keep" -> return@post call.ok()
+                        choice == "standby" -> null
+                        choice.startsWith("video:") -> library.get(choice.removePrefix("video:"))?.source ?: return@post call.no("That video is gone")
+                        choice.startsWith("playlist:") -> programs.resolve(choice.removePrefix("playlist:")) ?: return@post call.no("That playlist has no videos")
+                        else -> return@post call.no("Unknown choice")
+                    }
+                    programs.setSceneScreen(id, com.dakotaridge.evs.protocol.SceneScreen(tv, src, loop = true)); call.ok()
+                }
+                else -> call.no("Unknown action")
+            }
+        } catch (e: IllegalArgumentException) { call.no(e.message ?: "Not accepted") }
+    }
+    put("/admin/api/scene-schedules") {
+        if (!call.allowed()) return@put call.refuse()
+        val list = runCatching { ajson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(com.dakotaridge.evs.protocol.SceneSchedule.serializer()), call.receiveText()) }.getOrNull()
+            ?: return@put call.no("Bad request")
+        try { programs.setSchedules(list); call.ok() } catch (e: IllegalArgumentException) { call.no(e.message ?: "Not accepted") }
     }
 }
 

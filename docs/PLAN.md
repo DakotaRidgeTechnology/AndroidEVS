@@ -113,7 +113,7 @@ Ethernet (about $150–220), running Ubuntu Server. Set *power on after AC loss*
 | 2 | Tablet dashboard: zones, send, move, stop, assign | Scaffolded |
 | 3 | Sync engine | First version in place; tune on hardware |
 | 4 | Live thumbnails on the dashboard (player captures its own video surface) | Planned |
-| 5 | Scenes and schedules ("Client visit", "Normal day"), playlists, per-TV caching | Planned |
+| 5 | Scenes and schedules ("Client visit", "Normal day"), playlists, per-TV caching | Done: playlists (in step across videos), scenes with times, copies of the library on each box; also overlays (name + QR), sound/mute over HDMI-CEC, offline alerts |
 | 6 | Guest share portal + WebRTC relay to Perimeter | Portal done: screen code, per-zone guest setting, upload and link sharing, browser screen share via mediamtx relay, AirPlay mirroring (UxPlay) with sound |
 | 6b | Admin web page (screens, zones, guests, logo, colours, app updates, re-provisioning) | Done |
 | 7 | Hardening: device-owner kiosk mode, watchdog, return-to-player after casts, fleet install script, auth on the hub | Planned |

@@ -199,6 +199,7 @@ if sh service check hdmi_control | has "not found"; then
 else
   put global hdmi_control_enabled 1
   put global hdmi_control_auto_device_off_enabled 1   # Android 11 and older
+  put global hdmi_control_volume_control_enabled 1    # volume from the tablet goes to the TV
   cec() { # name value
     local cur; cur="$(sh cmd hdmi_control cec_setting get "$1" 2>/dev/null | sed 's/.* = //')"
     if [ -z "$cur" ] || [[ "$cur" == *rror* || "$cur" == *nknown* || "$cur" == *nvalid* ]]; then echo "   (no CEC setting $1 on this firmware)"; return 0; fi
@@ -208,6 +209,7 @@ else
   cec power_control_mode to_tv                            # sleep turns the TV off (not the soundbar)
   cec power_state_change_on_active_source_lost none       # another input taking over must not sleep the box
   cec set_menu_language 0                                 # the TV must not change the box's language
+  cec volume_control_enabled 1                            # volume up/down sent on to the TV (Android 12+)
 fi
 
 say "De-bloat"

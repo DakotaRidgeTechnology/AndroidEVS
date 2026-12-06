@@ -49,6 +49,7 @@ fun LiveSurface(app: EvsTvApp, s: Screen.Live) = key(s) {
     androidx.compose.runtime.LaunchedEffect(signal, web.value) { web.value?.evaluateJavascript("hubSignal($signal)", null) }
     val sync by app.engine.liveSyncMs.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sync, web.value) { web.value?.evaluateJavascript("setSync($sync)", null) }
+    MuteFollower(app, web.value)
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -63,7 +64,7 @@ fun LiveSurface(app: EvsTvApp, s: Screen.Live) = key(s) {
                     webChromeClient = QuietChromeClient()
                     addJavascriptInterface(LiveBridge(app.engine, s) { picture.value = it }, "EVS")
                     val origin = java.net.URI(s.whepUrl).resolve("/").toString()
-                    loadDataWithBaseURL(origin, livePlayerPage(ctx, s), "text/html", "utf-8", null)
+                    loadDataWithBaseURL(origin, livePlayerPage(ctx, s, app.engine.muted.value), "text/html", "utf-8", null)
                     web.value = this
                 }
             },
@@ -100,8 +101,19 @@ private class LiveBridge(private val engine: PlaybackEngine, private val screen:
     @JavascriptInterface fun end() { main.post { if (engine.screen.value == screen) engine.stop() } }
 }
 
-fun livePlayerPage(ctx: android.content.Context, s: Screen.Live): String {
+fun livePlayerPage(ctx: android.content.Context, s: Screen.Live, muted: Boolean = false): String {
     val page = ctx.assets.open("live-player.html").bufferedReader().use { it.readText() }
-    val cfg = buildJsonObject { put("whep", s.whepUrl); put("hdmi", s.isHdmi); s.soundUrl?.let { put("sound", it) } }.toString()
+    val cfg = buildJsonObject { put("whep", s.whepUrl); put("hdmi", s.isHdmi); put("muted", muted); s.soundUrl?.let { put("sound", it) } }.toString()
     return page.replace(Regex("""/\*CONFIG\*/.*?/\*END\*/"""), Regex.escapeReplacement(cfg))
 }
+
+/** Sound off/on from the tablet, passed to the page shown (best effort for other sites). */
+@Composable
+fun MuteFollower(app: EvsTvApp, web: WebView?) {
+    val muted by app.engine.muted.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(muted, web) { web?.let { muteWeb(it, muted) } }
+}
+
+fun muteWeb(web: WebView, muted: Boolean) = web.evaluateJavascript(
+    "(function(m){if(window.evsMute){evsMute(m);return;}" +
+        "document.querySelectorAll('video,audio').forEach(function(v){v.muted=m;});})($muted)", null)

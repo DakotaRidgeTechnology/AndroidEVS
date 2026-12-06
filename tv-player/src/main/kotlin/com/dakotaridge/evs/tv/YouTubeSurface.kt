@@ -21,6 +21,8 @@ import kotlinx.serialization.json.put
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 fun YouTubeSurface(app: EvsTvApp, s: Screen.YouTube) = key(s) {
+    val web = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<WebView?>(null) }
+    MuteFollower(app, web.value)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -35,7 +37,8 @@ fun YouTubeSurface(app: EvsTvApp, s: Screen.YouTube) = key(s) {
                 webViewClient = WebViewClient()
                 webChromeClient = QuietChromeClient()
                 addJavascriptInterface(HubClock(app.engine), "EVS")
-                loadDataWithBaseURL(APP_ORIGIN, youTubeSyncPage(ctx, s), "text/html", "utf-8", null)
+                loadDataWithBaseURL(APP_ORIGIN, youTubeSyncPage(ctx, s, app.engine.muted.value), "text/html", "utf-8", null)
+                web.value = this
             }
         },
         onRelease = { it.destroy() },
@@ -49,11 +52,11 @@ private class HubClock(private val engine: PlaybackEngine) {
 
 const val APP_ORIGIN = "https://com.dakotaridge.evs.tv"
 
-fun youTubeSyncPage(ctx: android.content.Context, s: Screen.YouTube): String {
+fun youTubeSyncPage(ctx: android.content.Context, s: Screen.YouTube, muted: Boolean = false): String {
     val page = ctx.assets.open("youtube-sync.html").bufferedReader().use { it.readText() }
     val cfg = buildJsonObject {
         put("videoId", s.videoId); put("startAtHubMs", s.startAtHubMs); put("startPositionMs", s.startPositionMs)
-        put("loop", s.loop); put("origin", APP_ORIGIN)
+        put("loop", s.loop); put("origin", APP_ORIGIN); put("muted", muted)
     }.toString()
     return page.replace(Regex("""/\*CONFIG\*/.*?/\*END\*/"""), Regex.escapeReplacement(cfg))
 }

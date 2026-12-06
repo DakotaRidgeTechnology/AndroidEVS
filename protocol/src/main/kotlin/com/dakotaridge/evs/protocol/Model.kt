@@ -63,7 +63,19 @@ sealed interface MediaSource {
 
     /** A file in the hub's media library, served at /media/{path}. */
     @Serializable @SerialName("hub_file")
-    data class HubFile(val path: String, override val title: String = path) : MediaSource
+    data class HubFile(
+        val path: String,
+        override val title: String = path,
+        /** Shown over the video: the project's name and a QR code (library videos). */
+        val overlay: Overlay? = null,
+    ) : MediaSource
+
+    /**
+     * Library videos one after another, round and round. Screens showing the same playlist
+     * stay in step: with every item's length known, the hub clock says which item and where.
+     */
+    @Serializable @SerialName("playlist")
+    data class Playlist(val id: String, override val title: String, val items: List<PlaylistItem>) : MediaSource
 
     /** A direct video URL (MP4, HLS, DASH). */
     @Serializable @SerialName("stream_url")
@@ -95,6 +107,16 @@ sealed interface MediaSource {
     data class WebPage(val url: String, override val title: String = url) : MediaSource
 }
 
+/** A video in a [MediaSource.Playlist]: a hub file and its length (0: not known). */
+@Serializable
+data class PlaylistItem(val path: String, val title: String, val durationMs: Long = 0, val overlay: Overlay? = null) {
+    val source: MediaSource.HubFile get() = MediaSource.HubFile(path, title, overlay)
+}
+
+/** Over a library video, in a corner: a caption (e.g. the project's name) and a QR code for [link]. */
+@Serializable
+data class Overlay(val caption: String? = null, val link: String? = null)
+
 /** Identity a TV reports when it connects. Name and zone are assigned on the hub. */
 @Serializable
 data class TvHello(
@@ -119,6 +141,8 @@ data class PlaybackState(
     val displayOn: Boolean = true,
     /** While showing a live stream: what the box receives and draws, e.g. "1920x1080 30fps, 9.8 Mbit/s". */
     val liveStats: String? = null,
+    /** This screen's sound is off (Mute on the tablet or admin page). */
+    val muted: Boolean = false,
 )
 
 /** The hub's view of one TV, as sent to controllers. */
@@ -179,6 +203,42 @@ data class PowerSchedule(
 
 /** A video in the hub's library: show it with [source], a hub file at [path]. */
 @Serializable
-data class LibraryVideo(val id: String, val title: String, val path: String) {
-    val source: MediaSource.HubFile get() = MediaSource.HubFile(path, title)
+data class LibraryVideo(
+    val id: String,
+    val title: String,
+    val path: String,
+    val sizeBytes: Long = 0,
+    val durationMs: Long = 0,
+    val overlay: Overlay? = null,
+) {
+    val source: MediaSource.HubFile get() = MediaSource.HubFile(path, title, overlay)
 }
+
+/** A playlist of library videos, by id, in order. */
+@Serializable
+data class PlaylistInfo(val id: String, val name: String, val videoIds: List<String>)
+
+/**
+ * What every screen shows, saved under a name ("Client presentation") and recalled with
+ * one tap or at set times. Screens not listed are left as they are.
+ */
+@Serializable
+data class Scene(val id: String, val name: String, val screens: List<SceneScreen> = emptyList())
+
+/** One screen in a [Scene]: [source] on a loop, or the standby screen when null. */
+@Serializable
+data class SceneScreen(val tvId: String, val source: MediaSource? = null, val loop: Boolean = true)
+
+/** Recall [sceneId] at [at] ("HH:mm", hub local time) on [days] (ISO, 1 = Monday). */
+@Serializable
+data class SceneSchedule(
+    val id: String,
+    val sceneId: String,
+    val at: String,
+    val days: Set<Int> = setOf(1, 2, 3, 4, 5),
+    val enabled: Boolean = true,
+)
+
+/** Sound: TV volume up or down a step (HDMI-CEC), or this screen's sound off or on. */
+@Serializable
+enum class VolumeChange { @SerialName("up") UP, @SerialName("down") DOWN, @SerialName("mute") MUTE, @SerialName("unmute") UNMUTE }

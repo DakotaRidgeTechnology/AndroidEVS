@@ -133,17 +133,19 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
         }
     }
 
-    private data class Rest(val zones: List<ZoneInfo>, val standbyImage: ImageBitmap?, val update: AppUpdateOffer?, val videos: List<LibraryVideo>)
+    private data class Rest(val zones: List<ZoneInfo>, val standbyImage: ImageBitmap?, val update: AppUpdateOffer?, val library: Message.Library, val scenes: List<com.dakotaridge.evs.protocol.Scene>)
 
-    /** The hub's video library, for the Videos list. */
-    val videos: StateFlow<List<LibraryVideo>> = hub.incoming.filterIsInstance<Message.Library>()
-        .map { it.videos }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** The hub's video library and playlists, for the Videos list. */
+    val library: StateFlow<Message.Library> = hub.incoming.filterIsInstance<Message.Library>()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Message.Library(emptyList()))
+    val scenes: StateFlow<List<com.dakotaridge.evs.protocol.Scene>> = hub.incoming.filterIsInstance<Message.Scenes>()
+        .map { it.scenes }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val uiState: StateFlow<ControlUiState> = combine(
         combine(connected, connectionError, fleet, ::Triple),
-        standby, uploading, schedules, combine(zones, standbyImage, _update, videos, ::Rest),
+        standby, uploading, schedules, combine(zones, standbyImage, _update, library, scenes, ::Rest),
     ) { (c, err, f), sb, up, sch, r ->
-        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, r.zones, r.standbyImage, r.update, r.videos)
+        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, r.zones, r.standbyImage, r.update, r.library.videos, r.library.playlists, r.scenes)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
 
     override fun send(target: Target, source: MediaSource, loop: Boolean) {
@@ -155,6 +157,15 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     }
 
     override fun stop(target: Target) { hub.send(Message.Stop(target)) }
+
+    override fun recallScene(id: String) { hub.send(Message.RecallScene(id)) }
+
+    override fun saveScene(name: String, id: String?) {
+        hub.send(Message.SaveScene(name, id))
+        _errors.tryEmit("Scene “$name” saved")
+    }
+
+    override fun setVolume(target: Target, change: com.dakotaridge.evs.protocol.VolumeChange) { hub.send(Message.SetVolume(target, change)) }
 
     override fun assign(tvId: String, name: String, zone: String?) { hub.send(Message.AssignTv(tvId, name, zone)) }
 

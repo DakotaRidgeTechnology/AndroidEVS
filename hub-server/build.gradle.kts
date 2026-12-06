@@ -18,6 +18,7 @@ dependencies {
     implementation(libs.ktor.server.partial.content)
     implementation(libs.logback.classic)
     implementation(libs.jmdns)
+    implementation(libs.angus.mail) // alert emails
     testImplementation(kotlin("test"))
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.cio)

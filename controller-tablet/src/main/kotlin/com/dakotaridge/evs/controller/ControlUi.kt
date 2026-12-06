@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import com.dakotaridge.evs.protocol.LibraryVideo
 import com.dakotaridge.evs.protocol.MediaSource
+import com.dakotaridge.evs.protocol.PlaylistInfo
+import com.dakotaridge.evs.protocol.Scene
+import com.dakotaridge.evs.protocol.VolumeChange
 import com.dakotaridge.evs.protocol.PowerSchedule
 import com.dakotaridge.evs.protocol.StandbyInfo
 import com.dakotaridge.evs.protocol.Target
@@ -28,6 +31,10 @@ data class ControlUiState(
     val update: AppUpdateOffer? = null,
     /** The hub's video library (uploaded on its admin page), in its order. */
     val videos: List<LibraryVideo> = emptyList(),
+    /** The hub's playlists (made on its admin page). */
+    val playlists: List<PlaylistInfo> = emptyList(),
+    /** Saved scenes, in order. */
+    val scenes: List<Scene> = emptyList(),
 ) {
     fun zoneName(id: String?): String = zones.firstOrNull { it.id == id }?.name ?: "Unassigned"
 
@@ -64,4 +71,11 @@ interface ControlActions {
 
     /** Install the newer build of this app from the hub. */
     fun updateApp() {}
+
+    /** Put every screen in a scene back the way it was saved. */
+    fun recallScene(id: String) {}
+    /** Save what every screen shows now as a scene ([id]: replace that one). */
+    fun saveScene(name: String, id: String?) {}
+    /** TVs' volume up/down (HDMI-CEC), or mute. */
+    fun setVolume(target: Target, change: VolumeChange) {}
 }

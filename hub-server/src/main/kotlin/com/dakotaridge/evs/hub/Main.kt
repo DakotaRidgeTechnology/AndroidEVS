@@ -100,10 +100,13 @@ fun main() {
             hubVersion = File(home, "VERSION").takeIf { it.exists() }?.readText()?.trim() ?: "dev",
             certInfo = keyStore?.let { Tls.describe(it) },
             hubUpdate = HubUpdate(home, dataDir, token = { apps.token }, repo = repo),
+            alerts = Alerts(File(dataDir, "alerts.json"), certFile = certFile.takeIf { publicHost != null }, diskDir = mediaDir),
         )
         if (!admin.auth.hasPassword) log.info("Admin page: http://<this hub>:{}/admin, setup code {}", port, admin.auth.setupCode())
+        val library = VideoLibrary(File(mediaDir, "library"))
         hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost,
-            relay = relay, airplay = airplay, admin = admin, hdmi = hdmi)
+            relay = relay, airplay = airplay, admin = admin, hdmi = hdmi,
+            library = library, programs = Programs(File(dataDir, "programs.json"), fleet, library))
     }.start(wait = true)
 }
 

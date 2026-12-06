@@ -5,6 +5,8 @@ import com.dakotaridge.evs.protocol.LibraryVideo
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.PlaybackState
+import com.dakotaridge.evs.protocol.PlaylistInfo
+import com.dakotaridge.evs.protocol.Scene
 import com.dakotaridge.evs.protocol.PowerSchedule
 import kotlinx.serialization.builtins.ListSerializer
 import com.dakotaridge.evs.protocol.StandbyInfo
@@ -119,12 +121,25 @@ class Fleet(
             tvs.values.forEach { it.peer?.send(msg) }
             controllers.forEach { it.send(msg) }
         }
-    /** The video library, for the tablets' video list. */
-    var library: List<LibraryVideo> = emptyList()
+    /** The video library and playlists: the tablets list them, the TVs keep copies of the videos. */
+    var library = Message.Library(emptyList())
+        private set
+
+    @Synchronized
+    fun setLibrary(videos: List<LibraryVideo>, playlists: List<PlaylistInfo>) {
+        val msg = Message.Library(videos, playlists)
+        if (msg == library) return
+        library = msg
+        controllers.forEach { it.send(msg) }
+        tvs.values.forEach { it.peer?.send(msg) }
+    }
+
+    /** Saved scenes, for the tablets. */
+    var scenes: List<Scene> = emptyList()
         @Synchronized set(value) {
             if (value == field) return
             field = value
-            controllers.forEach { it.send(Message.Library(value)) }
+            controllers.forEach { it.send(Message.Scenes(value)) }
         }
     private val controllers = LinkedHashSet<Peer>()
     private val assignments = HashMap<String, Assignment>()
@@ -140,6 +155,19 @@ class Fleet(
     }
 
     fun now(): Long = clock()
+
+    private val startedWallMs = System.currentTimeMillis()
+    private val startedAt = clock()
+
+    /**
+     * Each screen for the health watch: its status and when it was last heard from (wall
+     * clock; a screen not seen since the hub started counts from the start).
+     */
+    @Synchronized
+    fun healthScreens(wallNowMs: Long = System.currentTimeMillis()): List<Pair<TvStatus, Long>> = snapshot().map { s ->
+        val e = tvs[s.tvId]!!
+        s to if (e.lastSeen <= 0L || e.lastSeen < startedAt) startedWallMs else wallNowMs - (now() - e.lastSeen)
+    }
 
     @Synchronized
     fun snapshot(): List<TvStatus> {
@@ -171,6 +199,7 @@ class Fleet(
         )
         tvs[hello.deviceId] = TvEntry(status, peer, now()).also { it.address = address; it.appVersion = hello.appVersion }
         peer.send(Message.Standby(standby))
+        if (library.videos.isNotEmpty()) peer.send(library)
         // Screens start at the default: only a different setting needs saying.
         if (liveSyncMs != Message.LiveSync.DEFAULT_MS) peer.send(Message.LiveSync(liveSyncMs))
         broadcastFleet()
@@ -241,7 +270,8 @@ class Fleet(
         peer.send(Message.Fleet(snapshot()))
         peer.send(Message.Standby(standby))
         peer.send(Message.Schedules(schedules))
-        peer.send(Message.Library(library))
+        peer.send(library)
+        peer.send(Message.Scenes(scenes))
     }
 
     @Synchronized
@@ -273,13 +303,17 @@ class Fleet(
                 val ids = online(resolve(msg.to).filter { it != msg.fromTvId }) ?: return "No online TVs match that target"
                 val startAt = now() + syncLeadMs
                 val position = from.playback.positionAt(startAt)
-                ids.forEach { tvs[it]!!.peer!!.send(Message.Play(source, startAt, position)) }
+                ids.forEach { tvs[it]!!.peer!!.send(Message.Play(source, startAt, position, loop = source is MediaSource.Playlist)) }
                 if (msg.stopSource) tvs[msg.fromTvId]?.peer?.send(Message.StopPlayback)
             }
             is Message.Stop -> {
                 online(resolve(msg.target))?.forEach { tvs[it]!!.peer!!.send(Message.StopPlayback) }
             }
             is Message.SetPower -> setPower(msg.target, msg.on) ?: return "No online TVs match that target"
+            is Message.SetVolume -> {
+                val ids = online(resolve(msg.target)) ?: return "No online TVs match that target"
+                ids.forEach { tvs[it]!!.peer!!.send(Message.Volume(msg.change, msg.steps.coerceIn(1, 20))) }
+            }
             is Message.SetSchedules -> {
                 val bad = msg.schedules.firstOrNull { PowerScheduler.parse(it.onAt) == null || PowerScheduler.parse(it.offAt) == null }
                 if (bad != null) return "Times must be HH:mm (got ${bad.onAt} / ${bad.offAt})"

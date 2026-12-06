@@ -25,6 +25,14 @@ var CONFIG = /*CONFIG*/{"whep":"http://127.0.0.1:8889/test/whep","hdmi":false}/*
 // CONFIG.sound (optional): the stream's sound on a relay path of its own (AirPlay).
 
 var video = document.getElementById("v"), msg = document.getElementById("msg");
+// Sound off from the tablet (the app calls evsMute; CONFIG.muted at the start).
+var evsMuted = !!CONFIG.muted;
+function evsMute(m) {
+  evsMuted = m;
+  video.muted = m || (CONFIG.hdmi && typeof hasPicture !== "undefined" && !hasPicture);
+  document.getElementById("a").muted = m;
+}
+if (evsMuted) evsMute(true);
 var pc = null, session = null, retry = null, last = null, stream = null;
 // Over TCP first: nothing is lost, so the picture never smears (the hub's encoder sends a
 // keyframe as one burst, which UDP drops on the way). If TCP doesn't connect, UDP next time.
@@ -254,7 +262,7 @@ function checkPicture(flowing) {
     hasPicture = has;
     if (window.EVS && window.EVS.picture) window.EVS.picture(has);
     // No picture from an HDMI input: whatever sound the card still sends is noise.
-    if (CONFIG.hdmi) video.muted = !has;
+    if (CONFIG.hdmi) video.muted = !has || evsMuted;
     // And hide the video (only the element: the page keeps running and finds the picture
     // again): on Android it can be drawn on its own layer, above the app's slate.
     video.style.visibility = has ? "visible" : "hidden";

@@ -68,6 +68,18 @@ sealed interface Message {
     @Serializable @SerialName("forget_tv")
     data class ForgetTv(val tvId: String) : Message
 
+    /** Recall a saved scene: every screen in it shows what was saved. */
+    @Serializable @SerialName("recall_scene")
+    data class RecallScene(val id: String) : Message
+
+    /** Save what every screen shows now as a scene called [name] (replacing [id] if given). */
+    @Serializable @SerialName("save_scene")
+    data class SaveScene(val name: String, val id: String? = null) : Message
+
+    /** Volume up/down a step (TV, over HDMI-CEC), or mute/unmute ([steps] for up/down). */
+    @Serializable @SerialName("set_volume")
+    data class SetVolume(val target: Target, val change: VolumeChange, val steps: Int = 1) : Message
+
     /** Show the TV's name in large type on its screen for a few seconds, to find it in the room. */
     @Serializable @SerialName("identify")
     data class Identify(val tvId: String) : Message
@@ -125,6 +137,10 @@ sealed interface Message {
     @Serializable @SerialName("theme")
     data class Theme(val accent: String = "#2563eb", val background: String = "#0b1120") : Message
 
+    /** Sound on this TV: see [VolumeChange]. */
+    @Serializable @SerialName("volume")
+    data class Volume(val change: VolumeChange, val steps: Int = 1) : Message
+
     /** Wake (TV on, input switched to the box) or sleep (TV standby). */
     @Serializable @SerialName("power")
     data class Power(val on: Boolean) : Message
@@ -140,9 +156,16 @@ sealed interface Message {
     @Serializable @SerialName("zones")
     data class Zones(val zones: List<ZoneInfo>) : Message
 
-    /** The hub's video library (uploaded on the admin page), in its order. Sent on connect and on change. */
+    /**
+     * The hub's video library (uploaded on the admin page), in its order, and its playlists.
+     * Sent to tablets and TVs (which keep copies of the videos) on connect and on change.
+     */
     @Serializable @SerialName("library")
-    data class Library(val videos: List<LibraryVideo>) : Message
+    data class Library(val videos: List<LibraryVideo>, val playlists: List<PlaylistInfo> = emptyList()) : Message
+
+    /** The saved scenes, for the tablet's Scenes list. Sent on connect and on change. */
+    @Serializable @SerialName("scenes")
+    data class Scenes(val scenes: List<Scene>) : Message
 
     // ---- hub -> TVs and controllers ----
     /** The current standby screen; null means the built-in default. Sent on connect and on change. */

@@ -13,6 +13,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSockets
 import com.dakotaridge.evs.protocol.StandbyCache
+import com.dakotaridge.evs.protocol.MediaSource
+import com.dakotaridge.evs.protocol.VideoCache
+import android.media.AudioManager
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
@@ -58,6 +61,8 @@ class EvsTvApp : Application() {
     var kioskStatus: List<String> = emptyList()
         private set
     lateinit var standbyCache: StandbyCache
+    /** This box's copies of the hub's library videos (played from here when present). */
+    lateinit var videos: VideoCache
     /** The company standby screen, from local storage first so it shows at boot. */
     val standby = MutableStateFlow<StandbyCache.Cached?>(null)
 
@@ -77,6 +82,12 @@ class EvsTvApp : Application() {
             }
         }
         standby.value = standbyCache.current()
+        videos = VideoCache(File(filesDir, "videos")) { url, into ->
+            http.prepareGet(url).execute { resp ->
+                check(resp.status.isSuccess()) { "HTTP ${resp.status}" }
+                into.outputStream().use { resp.bodyAsChannel().copyTo(it) }
+            }
+        }
         // Until the hub says otherwise: the last name it gave, else the one given at provisioning.
         (setup.getString("shown_name", null)?.let { Message.Placement(it, setup.getString("shown_zone", null)) }
             ?: setup.getString("name", null)?.let { Message.Placement(it, setup.getString("zone", null)) })
@@ -96,7 +107,14 @@ class EvsTvApp : Application() {
         )
         player = ExoPlayer.Builder(this).build()
         power = DisplayPower(this) { engine.stop() }
-        engine = PlaybackEngine(player, hub, hubLocator, scope, displayOn = { power.isOn })
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        engine = PlaybackEngine(player, hub, hubLocator, scope, displayOn = { power.isOn },
+            localCopy = { path -> videos.local(path)?.let { android.net.Uri.fromFile(it).toString() } },
+            // On a playback box with HDMI-CEC volume control (set at provisioning), Android
+            // passes this to the TV: the TV's own volume, as with its remote.
+            adjustVolume = { up ->
+                runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0) }
+            })
         hub.start()
         engine.start()
         scope.launch {
@@ -120,6 +138,18 @@ class EvsTvApp : Application() {
         }
         scope.launch {
             hub.incoming.filterIsInstance<Message.Power>().collect { power.set(it.on) }
+        }
+        // The library's videos, copied to this box in the background (what's on screen first).
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.Library>().collectLatest { lib ->
+                delay(5_000) // let playback start first; a newer list cancels this one
+                val onScreen = when (val s = engine.source) {
+                    is MediaSource.HubFile -> listOf(s.path)
+                    is MediaSource.Playlist -> s.items.map { it.path }
+                    else -> emptyList()
+                }
+                withContext(Dispatchers.IO) { runCatching { videos.sync(lib.videos, HubLocator.httpBase(hubLocator.url()), onScreen) } }
+            }
         }
         scope.launch {
             hub.incoming.filterIsInstance<Message.Standby>().collect { msg ->

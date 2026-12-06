@@ -53,12 +53,14 @@ fun Application.hubModule(
     admin: AdminContext? = null,
     hdmi: HdmiInputs? = null,
     library: VideoLibrary = VideoLibrary(File(mediaDir, "library")),
+    programs: Programs = Programs(null, fleet, library),
 ) {
     admin?.let { fleet.theme = loadTheme(it.settingsFile) }
     fleet.standby = standby.current
-    // The tablets' video list follows the library.
-    library.onChange = { list -> fleet.library = list.map { LibraryVideo(it.id, it.title, it.path) } }
-    library.onChange?.invoke(library.list())
+    // The tablets' video list and the TVs' copies follow the library; screens showing a
+    // video or playlist that changed get it again.
+    library.onChange = { programs.announce(); programs.refreshPlaying() }
+    programs.announce()
     guestPort?.let { guestPortGuard(it) }
     // The screens show the guest page and code only when guests can reach the page.
     val shownHost = publicHost?.takeIf { guestPort != null }
@@ -139,13 +141,31 @@ fun Application.hubModule(
         while (true) { delay(1_000); fleet.expireSilent() }
     }
     val scheduler = PowerScheduler()
+    val sceneScheduler = SceneScheduler()
     launch {
         while (true) {
-            for (ev in scheduler.due(fleet.schedules, LocalDateTime.now())) {
+            val now = LocalDateTime.now()
+            for (ev in scheduler.due(fleet.schedules, now)) {
                 val n = fleet.setPower(ev.schedule.target, ev.on)
                 this@hubModule.environment.log.info("Schedule {}: displays {} ({} TVs)", ev.schedule.id, if (ev.on) "on" else "off", n ?: 0)
             }
+            // Scenes at their times (after the displays come on, at the same minute).
+            for (s in sceneScheduler.due(programs.state.schedules, now)) {
+                val name = programs.state.scenes.firstOrNull { it.id == s.sceneId }?.name ?: s.sceneId
+                val error = programs.recall(s.sceneId)
+                this@hubModule.environment.log.info("Scene schedule {}: {} {}", s.at, name, error ?: "recalled")
+            }
             delay(15_000)
+        }
+    }
+    // Screens offline, disk filling up, certificate expiring: email / web hook.
+    admin?.alerts?.let { alerts ->
+        launch(kotlinx.coroutines.Dispatchers.IO) {
+            delay(60_000) // screens reconnect after a hub restart first
+            while (true) {
+                runCatching { alerts.tick(fleet) }.onFailure { this@hubModule.environment.log.warn("Alerts: {}", it.message) }
+                delay(30_000)
+            }
         }
     }
 
@@ -219,12 +239,12 @@ fun Application.hubModule(
             call.respondText("guests ${if (on) "on" else "off"}")
         }
         guestRoutes(fleet, guests, mediaDir, relay, hdmi, library)
-        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay, hdmi, library) }
-        webSocket("/ws") { handleSession(fleet) }
+        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay, hdmi, library, programs) }
+        webSocket("/ws") { handleSession(fleet, programs) }
     }
 }
 
-private suspend fun DefaultWebSocketServerSession.handleSession(fleet: Fleet) {
+private suspend fun DefaultWebSocketServerSession.handleSession(fleet: Fleet, programs: Programs) {
     // Outgoing messages go through a channel so Fleet never blocks on a slow socket.
     val out = Channel<Message>(capacity = 256)
     val peer = Peer { out.trySend(it) }
@@ -251,6 +271,10 @@ private suspend fun DefaultWebSocketServerSession.handleSession(fleet: Fleet) {
                     fleet.controllerConnected(peer)
                 }
                 msg is Message.StatusReport && tvId != null -> fleet.statusReport(tvId, msg.playback)
+                // Scenes are the programs' business (they call the fleet, never the other way round).
+                isController && msg is Message.RecallScene -> programs.recall(msg.id)?.let { peer.send(Message.Error(it)) }
+                isController && msg is Message.SaveScene ->
+                    runCatching { programs.saveCurrent(msg.name, msg.id) }.onFailure { peer.send(Message.Error(it.message ?: "Couldn't save the scene")) }
                 isController -> fleet.handleControl(msg)?.let { peer.send(Message.Error(it)) }
                 else -> peer.send(Message.Error("Say tv_connect or controller_connect first"))
             }

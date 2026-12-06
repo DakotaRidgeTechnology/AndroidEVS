@@ -9,8 +9,11 @@ import com.dakotaridge.evs.protocol.DriftCorrector
 import com.dakotaridge.evs.protocol.HubConnection
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Message
+import com.dakotaridge.evs.protocol.Overlay
 import com.dakotaridge.evs.protocol.PlaybackState
+import com.dakotaridge.evs.protocol.PlaylistClock
 import com.dakotaridge.evs.protocol.SyncSchedule
+import com.dakotaridge.evs.protocol.VolumeChange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,14 +50,58 @@ class PlaybackEngine(
     private val scope: CoroutineScope, // must run on the main thread: ExoPlayer requires it
     private val newCorrector: () -> DriftCorrector = { DriftCorrector() },
     private val displayOn: () -> Boolean = { true },
+    /** This box's own copy of a hub file, if it has one (VideoCache). */
+    private val localCopy: (path: String) -> String? = { null },
+    /** Volume up (true) or down by one step: on to the TV over HDMI-CEC where it can. */
+    private val adjustVolume: (up: Boolean) -> Unit = {},
 ) {
     private var corrector = newCorrector()
     private val _screen = MutableStateFlow<Screen>(Screen.Idle)
     val screen: StateFlow<Screen> = _screen
 
-    private var source: MediaSource? = null
+    /** What the hub asked this screen to show. */
+    var source: MediaSource? = null
+        private set
     private var schedule: SyncSchedule? = null
     private var startJob: Job? = null
+    /** The playlist playing, when its items' lengths are known (kept in step across items). */
+    private var playlist: Pair<MediaSource.Playlist, PlaylistClock>? = null
+    private var playlistStartHubMs = 0L
+
+    private val _overlay = MutableStateFlow<Overlay?>(null)
+    /** Project name and QR code over the video now on screen. */
+    val overlay: StateFlow<Overlay?> = _overlay
+
+    private val _muted = MutableStateFlow(false)
+    /** Sound off (Message.Volume mute); every surface follows it. */
+    val muted: StateFlow<Boolean> = _muted
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { updateOverlay() }
+        })
+    }
+
+    private fun updateOverlay() {
+        _overlay.value = when (val s = source) {
+            is MediaSource.HubFile -> s.overlay
+            is MediaSource.Playlist -> s.items.getOrNull(player.currentMediaItemIndex)?.overlay
+            else -> null
+        }
+    }
+
+    private fun volume(msg: Message.Volume) {
+        when (msg.change) {
+            VolumeChange.MUTE -> _muted.value = true
+            VolumeChange.UNMUTE -> _muted.value = false
+            VolumeChange.UP, VolumeChange.DOWN -> {
+                if (msg.change == VolumeChange.UP) _muted.value = false
+                repeat(msg.steps.coerceIn(1, 20)) { adjustVolume(msg.change == VolumeChange.UP) }
+            }
+        }
+        player.volume = if (_muted.value) 0f else 1f
+        report()
+    }
     var externalActivity: String? = null
         set(value) { field = value; report() }
 
@@ -64,6 +111,7 @@ class PlaybackEngine(
                 when (msg) {
                     is Message.Play -> play(msg)
                     Message.StopPlayback -> stop()
+                    is Message.Volume -> volume(msg)
                     is Message.LiveSync -> _liveSyncMs.value = msg.targetMs
                     is Message.LiveSignal -> (_screen.value as? Screen.Live)?.takeIf { it.whepUrl.endsWith("/${msg.path}/whep") }
                         ?.let { _liveSignal.value = msg.signal }
@@ -83,8 +131,10 @@ class PlaybackEngine(
     private fun play(cmd: Message.Play) {
         startJob?.cancel()
         source = cmd.source
+        playlist = null
         when (val s = cmd.source) {
-            is MediaSource.HubFile -> playVideo("${HubLocator.httpBase(hubLocator.url())}/media/${s.path}", cmd)
+            is MediaSource.HubFile -> playVideo(hubFileUrl(s.path), cmd)
+            is MediaSource.Playlist -> playPlaylist(s, cmd)
             is MediaSource.StreamUrl -> playVideo(s.url, cmd)
             is MediaSource.YouTube -> {
                 schedule = null
@@ -109,7 +159,41 @@ class PlaybackEngine(
                 _screen.value = Screen.Image("${HubLocator.httpBase(hubLocator.url())}/media/${s.path}")
             }
         }
+        updateOverlay()
         report()
+    }
+
+    /** From the box's own storage when it has a copy, else streamed from the hub. */
+    private fun hubFileUrl(path: String): String =
+        localCopy(path) ?: "${HubLocator.httpBase(hubLocator.url())}/media/$path"
+
+    /**
+     * The playlist's videos one after another. With every length known, all screens work
+     * out the same item and position from the hub clock ([PlaylistClock]), so they change
+     * videos together and a screen that joins late lands where the others are.
+     * [Message.Play.startPositionMs] is how far into the whole list to start.
+     */
+    private fun playPlaylist(p: MediaSource.Playlist, cmd: Message.Play) {
+        val clockStart = cmd.startAtHubMs - cmd.startPositionMs
+        val clock = PlaylistClock(clockStart, p.items.map { it.durationMs })
+        playlist = if (clock.timed) p to clock else null
+        playlistStartHubMs = clockStart
+        schedule = null
+        corrector = newCorrector()
+        player.setMediaItems(p.items.map { MediaItem.fromUri(hubFileUrl(it.path)) })
+        player.repeatMode = if (cmd.loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        player.playbackParameters = PlaybackParameters.DEFAULT
+        player.playWhenReady = false
+        player.prepare()
+        _screen.value = Screen.Video
+        startJob = scope.launch {
+            withTimeoutOrNull(3_000) { while (!hub.clock.isReady) delay(50) }
+            val localStart = hub.clock.toLocal(cmd.startAtHubMs)
+            val late = (hub.now() - localStart).coerceAtLeast(0)
+            clock.at(cmd.startAtHubMs + late)?.let { player.seekTo(it.index, it.offsetMs) }
+            delay(localStart - hub.now())
+            player.play()
+        }
     }
 
     private fun playVideo(url: String, cmd: Message.Play) {
@@ -162,7 +246,9 @@ class PlaybackEngine(
     fun stop() {
         startJob?.cancel()
         schedule = null
+        playlist = null
         source = null
+        _overlay.value = null
         player.stop()
         player.clearMediaItems()
         _screen.value = Screen.Idle
@@ -170,10 +256,30 @@ class PlaybackEngine(
     }
 
     private fun correctDrift() {
-        val s = schedule ?: return
         if (!player.isPlaying) return
-        val duration = player.duration.takeIf { it > 0 }
         val now = hub.now()
+        playlist?.let { (p, clock) ->
+            // In step across items: on the wrong item (one ran long, or this screen joined
+            // late), jump to the right one; within an item, the usual nudging.
+            val spot = clock.at(hub.clock.hubNow(now)) ?: return
+            if (player.currentMediaItemIndex != spot.index) {
+                val next = (spot.index + 1) % p.items.size
+                val left = p.items[spot.index].durationMs - spot.offsetMs
+                // Just changing over, a little early or late: let it settle.
+                val changing = spot.offsetMs < 1_500 || (player.currentMediaItemIndex == next && left < 1_500)
+                if (!changing) { player.seekTo(spot.index, spot.offsetMs); player.playbackParameters = PlaybackParameters.DEFAULT }
+                return
+            }
+            val item = SyncSchedule(spot.itemStartHubMs, 0, loop = false)
+            when (val c = corrector.correct(item, hub.clock.hubNow(now), player.currentPosition, null, now)) {
+                is Correction.Seek -> { player.seekTo(spot.index, c.positionMs); player.playbackParameters = PlaybackParameters.DEFAULT }
+                is Correction.Speed -> if (player.playbackParameters.speed != c.speed) player.playbackParameters = PlaybackParameters(c.speed)
+                Correction.None -> Unit
+            }
+            return
+        }
+        val s = schedule ?: return
+        val duration = player.duration.takeIf { it > 0 }
         when (val c = corrector.correct(s, hub.clock.hubNow(now), player.currentPosition, duration, now)) {
             is Correction.Seek -> { player.seekTo(c.positionMs); player.playbackParameters = PlaybackParameters.DEFAULT }
             is Correction.Speed -> if (player.playbackParameters.speed != c.speed) player.playbackParameters = PlaybackParameters(c.speed)
@@ -188,11 +294,17 @@ class PlaybackEngine(
                 PlaybackState(
                     source = source,
                     playing = if (isVideo) player.isPlaying else source != null,
-                    positionMs = if (isVideo) player.currentPosition else 0,
+                    positionMs = when {
+                        !isVideo -> 0
+                        // A playlist: how far into the whole list (so it can move to another screen in step).
+                        playlist != null -> hub.clock.hubNow(hub.now()) - playlistStartHubMs
+                        else -> player.currentPosition
+                    },
                     atHubMs = hub.clock.hubNow(hub.now()),
                     externalActivity = externalActivity,
                     displayOn = displayOn(),
                     liveStats = liveStats.takeIf { _screen.value is Screen.Live },
+                    muted = _muted.value,
                 )
             )
         )

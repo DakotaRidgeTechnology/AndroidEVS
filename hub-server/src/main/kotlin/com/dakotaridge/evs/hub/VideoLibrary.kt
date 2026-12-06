@@ -1,6 +1,8 @@
 package com.dakotaridge.evs.hub
 
 import com.dakotaridge.evs.protocol.MediaSource
+import com.dakotaridge.evs.protocol.Overlay
+import com.dakotaridge.evs.protocol.PlaylistItem
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.jvm.javaio.copyTo
 import kotlinx.serialization.Serializable
@@ -25,11 +27,19 @@ class VideoLibrary(private val dir: File) {
         val addedAt: Long,
         /** On the guest page. */
         val guests: Boolean = true,
+        /** Length, from the file's header (0: unknown, e.g. WebM). Playlists need it to stay in step. */
+        val durationMs: Long = 0,
+        /** Show the title, and a QR code for [link] if there is one, over the video on the screens. */
+        val overlay: Boolean = false,
+        /** E.g. the project's page: shown as a QR code with the overlay. */
+        val link: String? = null,
     ) {
         val fileName: String get() = "$id.${extensions[type] ?: "mp4"}"
         /** The file, relative to the media folder (the library is its "library" folder). */
         val path: String get() = "library/$fileName"
-        val source: MediaSource.HubFile get() = MediaSource.HubFile(path, title)
+        val shownOverlay: Overlay? get() = if (overlay) Overlay(title, link) else null
+        val source: MediaSource.HubFile get() = MediaSource.HubFile(path, title, shownOverlay)
+        val item: PlaylistItem get() = PlaylistItem(path, title, durationMs, shownOverlay)
         /** Is a screen showing this video (whatever its title was when it was sent)? */
         fun isShownBy(s: MediaSource?): Boolean = (s as? MediaSource.HubFile)?.path == path
     }
@@ -44,7 +54,12 @@ class VideoLibrary(private val dir: File) {
 
     private var videos: List<Video> = runCatching {
         json.decodeFromString(ListSerializer(Video.serializer()), meta.readText())
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList()).let { list ->
+        // Videos from before lengths were kept: read them once.
+        if (list.none { it.durationMs == 0L && it.type != "video/webm" }) list
+        else list.map { v -> if (v.durationMs == 0L && v.type != "video/webm") v.copy(durationMs = Mp4Duration.read(File(dir, v.fileName))) else v }
+            .also { runCatching { writeMeta(it) } }
+    }
 
     @Synchronized fun list(): List<Video> = videos.filter { file(it).exists() }
     @Synchronized fun get(id: String): Video? = list().firstOrNull { it.id == id }
@@ -64,7 +79,8 @@ class VideoLibrary(private val dir: File) {
         try {
             part.outputStream().use { out -> LimitedOutput(out, MAX_BYTES).use { body.copyTo(it) } }
             if (part.length() == 0L) throw Rejected("The file is empty")
-            val v = Video(id, titleFrom(fileName), type, part.length(), System.currentTimeMillis())
+            val duration = if (type == "video/webm") 0L else Mp4Duration.read(part)
+            val v = Video(id, titleFrom(fileName), type, part.length(), System.currentTimeMillis(), durationMs = duration)
             if (!part.renameTo(File(dir, "$id.$ext"))) throw Rejected("Couldn't save the file")
             synchronized(this) { videos = videos + v; save() }
             return v
@@ -77,6 +93,9 @@ class VideoLibrary(private val dir: File) {
 
     @Synchronized fun rename(id: String, title: String): Boolean = update(id) { it.copy(title = title.trim().take(80).ifEmpty { it.title }) }
     @Synchronized fun setGuests(id: String, on: Boolean): Boolean = update(id) { it.copy(guests = on) }
+    @Synchronized fun setOverlay(id: String, on: Boolean, link: String?): Boolean = update(id) {
+        it.copy(overlay = on, link = link?.trim()?.take(500)?.ifEmpty { null })
+    }
 
     /** Moves a video up (-1) or down (+1) in the list, which is the guest page's order too. */
     @Synchronized fun move(id: String, by: Int): Boolean {
@@ -100,11 +119,15 @@ class VideoLibrary(private val dir: File) {
     }
 
     private fun save() {
+        writeMeta(videos)
+        runCatching { onChange?.invoke(list()) } // saved either way: never fail the edit over a tablet
+    }
+
+    private fun writeMeta(list: List<Video>) {
         dir.mkdirs()
         val t = File(dir, "library.json.tmp")
-        t.writeText(json.encodeToString(ListSerializer(Video.serializer()), videos))
+        t.writeText(json.encodeToString(ListSerializer(Video.serializer()), list))
         t.renameTo(meta)
-        runCatching { onChange?.invoke(list()) } // saved either way: never fail the edit over a tablet
     }
 
     companion object {

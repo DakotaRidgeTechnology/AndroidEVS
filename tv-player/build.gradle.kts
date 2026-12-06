@@ -57,4 +57,5 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    implementation(libs.zxing.core) // QR code in the video overlay
 }

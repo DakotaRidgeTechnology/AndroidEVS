@@ -66,12 +66,12 @@ class TabletScreenshots {
         .let { decodeSmall(it, 640)!!.asImageBitmap() }
     private val connected = ControlUiState(true, null, "ws://192.168.1.10:8080/ws", office, logo, standbyImage = logoImage)
 
-    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false, editing: Boolean = false, editTv: String? = null, standby: Boolean = false, compact: Boolean = false, videos: Boolean = false, video: LibraryVideo? = null) {
+    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false, editing: Boolean = false, editTv: String? = null, standby: Boolean = false, compact: Boolean = false, videos: Boolean = false, video: LibraryVideo? = null, scenes: Boolean = false, sound: Boolean = false) {
         compose.setContent {
             EvsTheme {
                 ControlScreen(state, noActions, mutableStateOf(input), initialSelected = selected, openMenuFor = menuFor, schedulesOpen = mutableStateOf(schedules),
                     editing = mutableStateOf(editing), editTvInitially = editTv, standbyOpen = mutableStateOf(standby), compact = mutableStateOf(compact),
-                    videosOpen = mutableStateOf(videos), initialVideo = video)
+                    videosOpen = mutableStateOf(videos), initialVideo = video, scenesOpen = mutableStateOf(scenes), soundOpen = mutableStateOf(sound))
             }
         }
         compose.waitForIdle()
@@ -123,4 +123,21 @@ class TabletScreenshots {
     @Test fun videos() = shot("tablet-10-videos", studio, videos = true)
 
     @Test fun videoPicked() = shot("tablet-11-video-picked", studio, video = walkthroughs[3], selected = setOf("perim-4", "perim-5"))
+
+    /** A playlist of the walkthroughs and two saved scenes. */
+    private val programmed = studio.copy(
+        playlists = listOf(com.dakotaridge.evs.protocol.PlaylistInfo("pl1", "Featured homes", walkthroughs.take(3).map { it.id })),
+        scenes = listOf(
+            com.dakotaridge.evs.protocol.Scene("s1", "Client walkthroughs", office.filter { it.zone == Zones.PERIMETER }.map {
+                com.dakotaridge.evs.protocol.SceneScreen(it.tvId, walkthroughs[0].source) }),
+            com.dakotaridge.evs.protocol.Scene("s2", "After hours", office.map { com.dakotaridge.evs.protocol.SceneScreen(it.tvId, null) }),
+        ),
+        fleet = studio.fleet.map { if (it.zone == Zones.FRONT_DESK) it.copy(playback = it.playback.copy(muted = true)) else it },
+    )
+
+    @Test fun videosWithPlaylist() = shot("tablet-12-videos-playlist", programmed, videos = true)
+
+    @Test fun scenes() = shot("tablet-13-scenes", programmed, scenes = true)
+
+    @Test fun sound() = shot("tablet-14-sound", programmed, sound = true)
 }

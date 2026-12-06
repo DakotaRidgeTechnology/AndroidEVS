@@ -29,6 +29,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -107,8 +108,8 @@ private fun TvScreen(app: EvsTvApp) {
     val connected by app.hub.connected.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         when (val s = screen) {
-            Screen.Video -> VideoSurface(app)
-            is Screen.Web -> WebSurface(s.url)
+            Screen.Video -> { VideoSurface(app); VideoOverlay(app) }
+            is Screen.Web -> WebSurface(app, s.url)
             is Screen.Live -> LiveSurface(app, s)
             is Screen.YouTube -> YouTubeSurface(app, s)
             is Screen.Image -> RemoteImage(s.url)
@@ -149,7 +150,9 @@ private fun VideoSurface(app: EvsTvApp) {
 
 @SuppressLint("SetJavaScriptEnabled") // needed for YouTube's embedded player and most sites
 @Composable
-private fun WebSurface(url: String) {
+private fun WebSurface(app: EvsTvApp, url: String) {
+    val web = remember { androidx.compose.runtime.mutableStateOf<WebView?>(null) }
+    MuteFollower(app, web.value)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -158,8 +161,12 @@ private fun WebSurface(url: String) {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
-                webViewClient = WebViewClient()
+                // Sound off from the tablet: applied again on each page the site opens.
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String?) { if (app.engine.muted.value) muteWeb(view, true) }
+                }
                 webChromeClient = QuietChromeClient()
+                web.value = this
             }
         },
         update = { view ->
@@ -172,6 +179,43 @@ private fun WebSurface(url: String) {
     )
 }
 
+
+/**
+ * The project's name, and a QR code to its page, in the corner of a walkthrough (set per
+ * video on the admin page). Small enough to leave the picture alone, big enough to scan
+ * from a few steps away.
+ */
+@Composable
+private fun VideoOverlay(app: EvsTvApp) {
+    val overlay by app.engine.overlay.collectAsStateWithLifecycle()
+    val o = overlay ?: return
+    val link = o.link?.takeIf { it.isNotBlank() }
+    val qr = remember(link) { link?.let { qrBitmap(it, 320)?.asImageBitmap() } }
+    Box(Modifier.fillMaxSize().padding(32.dp)) {
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier.align(Alignment.BottomStart)
+                .background(Color(0xB3000000), androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(16.dp),
+        ) {
+            qr?.let {
+                Image(it, contentDescription = null, modifier = Modifier.padding(end = 16.dp).size(140.dp)
+                    .background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(6.dp))
+            }
+            Column {
+                o.caption?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color.White, fontSize = 34.sp) }
+                if (qr != null) Text("Scan for more", color = Color(0xFFCBD5E1), fontSize = 18.sp)
+            }
+        }
+    }
+}
+
+/** A QR code for [text], black on white, [size] pixels square. */
+private fun qrBitmap(text: String, size: Int): Bitmap? = runCatching {
+    val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, size, size,
+        mapOf(com.google.zxing.EncodeHintType.MARGIN to 1))
+    val px = IntArray(m.width * m.height) { i -> if (m.get(i % m.width, i / m.width)) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+    Bitmap.createBitmap(px, m.width, m.height, Bitmap.Config.RGB_565)
+}.getOrNull()
 
 /** Shown whenever nothing is playing, and right after boot. */
 @Composable

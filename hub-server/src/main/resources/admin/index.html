@@ -76,6 +76,7 @@
   <nav>
     <button data-tab="screens" class="on">Screens</button>
     <button data-tab="videos">Videos</button>
+    <button data-tab="programs">Playlists &amp; scenes</button>
     <button data-tab="zones">Zones &amp; guests</button>
     <button data-tab="look">Logo &amp; colours</button>
     <button data-tab="apps">Apps &amp; updates</button>
@@ -96,6 +97,15 @@
       <button class="sec" id="allOff">All displays off</button>
       <span style="flex:1"></span>
       <button id="provAll">Update all online screens</button>
+    </div>
+    <div class="row" style="margin-top:.6rem">
+      <span class="dim">Sound on</span>
+      <select id="volWhere"></select>
+      <button class="sec small" data-vol="down">Quieter</button>
+      <button class="sec small" data-vol="up">Louder</button>
+      <button class="sec small" data-vol="mute">Mute</button>
+      <button class="sec small" data-vol="unmute">Unmute</button>
+      <span class="dim">(the TVs' own volume over HDMI-CEC, as with their remotes)</span>
     </div>
     <p class="dim">Updating a screen installs the hub's copy of the TV player and re-applies its settings (kiosk mode,
     HDMI-CEC, de-bloat). The screen goes blank for a few seconds. To add a new screen, set it up once from a computer
@@ -129,9 +139,35 @@
     <progress id="libProg" max="100" value="0" class="hidden" style="width:100%;margin-top:.6rem"></progress>
     <div id="libMsg" class="msg"></div>
     <table style="margin-top:.6rem">
-      <thead><tr><th>Name</th><th>Size</th><th>Showing on</th><th>Guests</th><th>Play on</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Size</th><th>Showing on</th><th>Guests</th><th title="The video's name, and a QR code to a web page, in the corner of the screen">On screen</th><th>Play on</th><th></th></tr></thead>
       <tbody id="libRows"></tbody>
     </table>
+  </div>
+</section>
+
+<section data-page="programs" class="hidden">
+  <h2>Playlists</h2>
+  <div class="card">
+    <p class="dim" style="margin-top:0">Videos from the library, one after another, round and round. Screens showing the same
+    playlist change videos together. Play one from here, from the tablet (Videos), or in a scene.</p>
+    <div id="plList"></div>
+    <div class="row" style="margin-top:.6rem"><input id="plNew" placeholder="New playlist name"><button id="plAdd">Add playlist</button></div>
+  </div>
+  <h2>Scenes</h2>
+  <div class="card">
+    <p class="dim" style="margin-top:0">What every screen shows, saved under a name (e.g. "Client walkthroughs", "After hours").
+    One tap on the tablet (Scenes) or here puts every screen back. Set the screens the way you want, then save; or change
+    a scene screen by screen below. Screens left out of a scene keep what they show.</p>
+    <div id="scList"></div>
+    <div class="row" style="margin-top:.6rem"><input id="scNew" placeholder="New scene name"><button id="scAdd">Save what's showing as a new scene</button></div>
+  </div>
+  <h2>Scene times</h2>
+  <div class="card">
+    <p class="dim" style="margin-top:0">Recall a scene by itself at a time of day, e.g. the walkthroughs at 8:00 on weekdays and
+    "After hours" at 18:00. Uses the hub's clock; displays turning on and off are set on the tablet (Schedule).</p>
+    <table><thead><tr><th>Scene</th><th>At</th><th>Days</th><th>On</th><th></th></tr></thead><tbody id="schRows"></tbody></table>
+    <div class="row" style="margin-top:.6rem"><button class="sec" id="schAdd">Add a time</button><button id="schSave">Save times</button></div>
+    <div id="schMsg" class="msg"></div>
   </div>
 </section>
 
@@ -260,6 +296,36 @@
     Backups run every night; to make one now: <code>sudo /opt/evs-hub/hub-backup.sh</code>.</p>
   </div>
   <div class="card">
+    <strong>Alerts</strong>
+    <p class="dim">The hub tells you when a screen goes offline (and when it's back), when its disk is nearly full, and
+    when the guest page's certificate is about to run out. Screens turned off, or asleep on their schedule, don't count.
+    By email through your mail server, and/or a web hook: a Slack or Discord channel's incoming webhook, or an
+    <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> topic for phone notifications.</p>
+    <div class="grid">
+      <label>Email to<br><input id="alEmailTo" placeholder="it@example.com, office@example.com" style="width:100%"></label>
+      <label>From<br><input id="alEmailFrom" placeholder="evs@example.com" style="width:100%"></label>
+      <label>Mail server<br><input id="alHost" placeholder="smtp.office365.com" style="width:100%"></label>
+      <label>Port and security<br><span class="inline"><input id="alPort" type="number" style="width:6rem">
+        <select id="alSec"><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option><option value="none">None</option></select></span></label>
+      <label>User<br><input id="alUser" autocomplete="off" style="width:100%"></label>
+      <label>Password<br><input id="alPass" type="password" autocomplete="new-password" style="width:100%"></label>
+    </div>
+    <div class="grid" style="margin-top:.6rem">
+      <label>Web hook<br><input id="alHook" placeholder="https://hooks.slack.com/… or https://ntfy.sh/your-topic" style="width:100%"></label>
+      <label>A screen is offline after<br><span class="inline"><input id="alMin" type="number" min="1" max="120" style="width:5rem"> minutes</span></label>
+    </div>
+    <div class="row" style="margin-top:.6rem">
+      <label class="inline"><input type="checkbox" id="alScreens"> screens</label>
+      <label class="inline"><input type="checkbox" id="alDisk"> disk space</label>
+      <label class="inline"><input type="checkbox" id="alCert"> certificate</label>
+      <span style="flex:1"></span>
+      <button class="sec" id="alTest">Send a test</button>
+      <button id="alSave">Save</button>
+    </div>
+    <div id="alMsg" class="msg"></div>
+    <table style="margin-top:.4rem"><tbody id="alRecent"></tbody></table>
+  </div>
+  <div class="card">
     <strong>Admin password</strong>
     <div class="row" style="margin-top:.5rem">
       <input id="oldPw" type="password" placeholder="Current password">
@@ -339,6 +405,8 @@
       Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (x) { x.classList.toggle("on", x === b); });
       Array.prototype.forEach.call(document.querySelectorAll("[data-page]"), function (p) { p.classList.toggle("hidden", p.dataset.page !== b.dataset.tab); });
       if (b.dataset.tab === "videos") drawLibrary();
+      if (b.dataset.tab === "programs") drawPrograms();
+      if (b.dataset.tab === "hub") drawAlerts();
       if (b.dataset.tab === "apps") $("appCheck").click();
       if (b.dataset.tab === "hub" && !hubPolling) $("hubCheck").click();
     };
@@ -350,7 +418,7 @@
     return api("GET", "state").then(function (s) {
       S = s;
       if (!editing) { drawTvs(); drawZones(); }
-      drawHdmi(); drawLibrary();
+      drawHdmi(); drawLibrary(); drawVolWhere();
       drawGuests(); drawLook(); drawApps(s.apps); drawHub();
     }).catch(function () {});
   }
@@ -397,7 +465,7 @@
       if (libEditing) return;
       $("libFree").textContent = r.freeBytes ? size(r.freeBytes) + " free on the hub" : "";
       var body = $("libRows"); body.textContent = "";
-      if (!r.videos.length) { body.appendChild(h("tr", {}, [h("td", { colspan: 6, class: "dim", text: "No videos yet." })])); return; }
+      if (!r.videos.length) { body.appendChild(h("tr", {}, [h("td", { colspan: 7, class: "dim", text: "No videos yet." })])); return; }
       r.videos.forEach(function (v) {
         var name = h("input", { value: v.title, style: "width:100%" });
         name.onfocus = function () { libEditing = true; };
@@ -407,7 +475,7 @@
         guests.checked = !!v.guests;
         guests.onchange = function () { api("POST", "library/guests", { id: v.id, on: guests.checked }).then(done(guests.checked ? "On the guest page" : "Hidden from guests")); };
         // Where to play it: all screens, a zone, or one screen.
-        var where = h("select", {}, [h("option", { value: "", text: "All screens" })]
+        var where = h("select", { style: "max-width:9rem" }, [h("option", { value: "", text: "All screens" })]
           .concat(S.zones.map(function (z) { return h("option", { value: "zone:" + z.id, text: z.name + " (all)" }); }))
           .concat(S.tvs.filter(function (t) { return t.online; }).map(function (t) { return h("option", { value: "tv:" + t.id, text: t.name }); })));
         where.onfocus = function () { libEditing = true; }; where.onblur = function () { libEditing = false; };
@@ -417,11 +485,19 @@
           if (w.indexOf("zone:") === 0) b.zone = w.slice(5); else if (w.indexOf("tv:") === 0) b.tv = w.slice(3);
           api("POST", "library/play", b).then(done("Playing " + v.title));
         }
+        // Name and QR code on screen: the QR code only when there's a link.
+        var ov = h("input", { type: "checkbox", title: "Show the video's name (and a QR code to the link) in the corner" });
+        ov.checked = !!v.overlay;
+        var link = h("input", { value: v.link || "", placeholder: "QR link (optional)", style: "min-width:0;width:9rem" });
+        link.onfocus = function () { libEditing = true; }; link.onblur = function () { libEditing = false; };
+        function saveOverlay() { libEditing = false; api("POST", "library/overlay", { id: v.id, on: ov.checked, link: link.value.trim() }).then(done(ov.checked ? "On screen: name" + (link.value.trim() ? " and QR code" : "") : "Nothing over this video")); }
+        ov.onchange = saveOverlay; link.onchange = saveOverlay;
         body.appendChild(h("tr", {}, [
-          h("td", {}, [name]),
+          h("td", {}, [name, v.durationMs ? h("div", { class: "dim", style: "font-size:.8rem", text: dur(v.durationMs) }) : null]),
           h("td", { class: "dim", style: "white-space:nowrap", text: size(v.size) }),
           h("td", { class: "dim", text: v.showingOn.length ? v.showingOn.join(", ") : "–" }),
-          h("td", {}, [h("label", { class: "inline" }, [guests, h("span", { class: "dim", text: "on guest page" })])]),
+          h("td", {}, [h("label", { class: "inline" }, [guests, h("span", { class: "dim", text: "guest page" })])]),
+          h("td", {}, [h("label", { class: "inline", title: "Name and QR code in the corner" }, [ov, h("span", { class: "dim", text: "name" })]), link]),
           h("td", {}, [h("div", { class: "inline" }, [where, h("button", { class: "small", text: "Play", onclick: play })])]),
           h("td", {}, [h("div", { class: "inline" }, [
             h("button", { class: "sec small", text: "↑", title: "Move up", onclick: function () { api("POST", "library/move", { id: v.id, by: -1 }).then(done()); } }),
@@ -434,7 +510,188 @@
       });
     }).catch(function () {});
   }
+  function dur(ms) { var s = Math.round(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
   $("libPick").onclick = function () { $("libFile").click(); };
+
+  // ---- sound ----
+  function drawVolWhere() {
+    var sel = $("volWhere"), was = sel.value; if (document.activeElement === sel) return;
+    sel.textContent = "";
+    sel.appendChild(h("option", { value: "", text: "all screens" }));
+    S.zones.forEach(function (z) { sel.appendChild(h("option", { value: "zone:" + z.id, text: z.name })); });
+    S.tvs.forEach(function (t) { sel.appendChild(h("option", { value: "tv:" + t.id, text: t.name })); });
+    sel.value = was;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-vol]"), function (b) {
+    b.onclick = function () {
+      var w = $("volWhere").value, body = { change: b.dataset.vol };
+      if (w.indexOf("zone:") === 0) body.zone = w.slice(5); else if (w.indexOf("tv:") === 0) body.tv = w.slice(3);
+      api("POST", "volume", body).then(done(b.textContent));
+    };
+  });
+
+  // ---- playlists, scenes, scene times ----
+  var P = null, L = [], progEditing = false;
+  function busy(e) { e.addEventListener("focus", function () { progEditing = true; }); e.addEventListener("blur", function () { progEditing = false; }); return e; }
+  function whereSelect() {
+    return busy(h("select", {}, [h("option", { value: "", text: "All screens" })]
+      .concat(S.zones.map(function (z) { return h("option", { value: "zone:" + z.id, text: z.name + " (all)" }); }))
+      .concat(S.tvs.filter(function (t) { return t.online; }).map(function (t) { return h("option", { value: "tv:" + t.id, text: t.name }); }))));
+  }
+  function whereBody(sel, b) { var w = sel.value; if (w.indexOf("zone:") === 0) b.zone = w.slice(5); else if (w.indexOf("tv:") === 0) b.tv = w.slice(3); return b; }
+  function drawPrograms() {
+    if (progEditing) return;
+    Promise.all([api("GET", "programs"), api("GET", "library")]).then(function (rs) {
+      if (progEditing) return;
+      P = rs[0]; L = rs[1].videos || [];
+      drawPlaylists(); drawScenes(); drawSceneTimes();
+    }).catch(function () {});
+  }
+  function video(id) { return L.filter(function (v) { return v.id === id; })[0]; }
+  function savePlaylist(p, ids, name, ok) { api("POST", "playlists/save", { id: p.id, name: name || p.name, videoIds: ids }).then(function (r) { done(ok)(r); drawPrograms(); }); }
+  function drawPlaylists() {
+    var box = $("plList"); box.textContent = "";
+    if (!P.playlists.length) box.appendChild(h("p", { class: "dim", text: L.length ? "No playlists yet." : "Upload videos on the Videos tab first." }));
+    P.playlists.forEach(function (p) {
+      var name = busy(h("input", { value: p.name }));
+      name.onchange = function () { progEditing = false; savePlaylist(p, p.videoIds, name.value, "Renamed"); };
+      var total = 0, unknown = false;
+      var items = h("ol", { style: "margin:.5rem 0;padding-left:1.4rem" }, p.videoIds.map(function (id, i) {
+        var v = video(id); if (!v) return null;
+        if (v.durationMs) total += v.durationMs; else unknown = true;
+        function moveBy(d) { var ids = p.videoIds.slice(), j = i + d; if (j < 0 || j >= ids.length) return; ids[i] = ids[j]; ids[j] = id; savePlaylist(p, ids); }
+        return h("li", {}, [h("span", { class: "inline" }, [
+          h("span", { text: v.title }), h("span", { class: "dim", text: v.durationMs ? dur(v.durationMs) : "" }),
+          h("button", { class: "sec small", text: "↑", onclick: function () { moveBy(-1); } }),
+          h("button", { class: "sec small", text: "↓", onclick: function () { moveBy(1); } }),
+          h("button", { class: "sec small", text: "✕", title: "Take out of this playlist", onclick: function () { savePlaylist(p, p.videoIds.filter(function (_, k) { return k !== i; })); } }),
+        ])]);
+      }));
+      var add = busy(h("select", {}, [h("option", { value: "", text: "Add a video…" })].concat(L.map(function (v) { return h("option", { value: v.id, text: v.title }); }))));
+      add.onchange = function () { progEditing = false; if (add.value) savePlaylist(p, p.videoIds.concat([add.value]), null, "Added"); };
+      var where = whereSelect();
+      box.appendChild(h("div", { class: "card", style: "background:var(--bg)" }, [
+        h("div", { class: "row" }, [name, h("span", { class: "dim", text: p.videoIds.length + (p.videoIds.length === 1 ? " video" : " videos") +
+          (total ? ", " + dur(total) + (unknown ? "+" : "") + " a round" : "") }),
+          h("span", { style: "flex:1" }), where,
+          h("button", { class: "small", text: "Play", onclick: function () { progEditing = false; api("POST", "playlists/play", whereBody(where, { id: p.id })).then(done("Playing " + p.name)); } }),
+          h("button", { class: "bad small", text: "Delete", onclick: function () {
+            if (confirm("Delete the playlist " + p.name + "? Screens playing it go back to standby.")) api("POST", "playlists/delete", { id: p.id }).then(function (r) { done("Deleted")(r); drawPrograms(); });
+          } })]),
+        items,
+        unknown ? h("div", { class: "dim", style: "font-size:.85rem", text: "A video's length is unknown (WebM): this playlist plays, but screens may not change videos together." }) : null,
+        add,
+      ]));
+    });
+  }
+  $("plAdd").onclick = function () {
+    var n = $("plNew").value.trim(); if (!n) return;
+    api("POST", "playlists/save", { name: n, videoIds: [] }).then(function (r) { if (r.ok !== false) $("plNew").value = ""; done("Playlist added: now add videos")(r); drawPrograms(); });
+  };
+  function drawScenes() {
+    var box = $("scList"); box.textContent = "";
+    if (!P.scenes.length) box.appendChild(h("p", { class: "dim", text: "No scenes yet." }));
+    P.scenes.forEach(function (sc, i) {
+      var name = busy(h("input", { value: sc.name }));
+      name.onchange = function () { progEditing = false; api("POST", "scenes/rename", { id: sc.id, name: name.value }).then(function (r) { done("Renamed")(r); drawPrograms(); }); };
+      var rows = h("tbody", {});
+      S.tvs.forEach(function (t) {
+        var cur = sc.screens.filter(function (x) { return x.tvId === t.id; })[0];
+        var sel = busy(h("select", {}, [h("option", { value: "leave", text: "Leave as it is" }), h("option", { value: "standby", text: "Standby screen" })]
+          .concat(cur && cur.choice === "keep" ? [h("option", { value: "keep", text: cur.label })] : [])
+          .concat(P.playlists.map(function (p) { return h("option", { value: "playlist:" + p.id, text: "Playlist: " + p.name }); }))
+          .concat(L.map(function (v) { return h("option", { value: "video:" + v.id, text: v.title }); }))));
+        sel.value = cur ? cur.choice : "leave";
+        sel.onchange = function () { progEditing = false; api("POST", "scenes/screen", { id: sc.id, tvId: t.id, choice: sel.value }).then(function (r) { done("Saved")(r); drawPrograms(); }); };
+        rows.appendChild(h("tr", {}, [h("td", { text: t.name }), h("td", { class: "dim", text: zoneName(t.zone) }), h("td", {}, [sel])]));
+      });
+      var details = h("details", {}, [h("summary", { class: "dim", style: "cursor:pointer;margin-top:.4rem", text: "Screen by screen" }), h("table", {}, [rows])]);
+      box.appendChild(h("div", { class: "card", style: "background:var(--bg)" }, [
+        h("div", { class: "row" }, [name,
+          h("span", { class: "dim", text: sc.screens.length + (sc.screens.length === 1 ? " screen" : " screens") }),
+          h("span", { style: "flex:1" }),
+          h("button", { class: "small", text: "Recall now", onclick: function () { api("POST", "scenes/recall", { id: sc.id }).then(done(sc.name + " is on the screens")); } }),
+          h("button", { class: "sec small", text: "Save what's showing", title: "Replace this scene with what every screen shows now", onclick: function () {
+            if (confirm("Replace " + sc.name + " with what the screens show now?")) api("POST", "scenes/save-current", { id: sc.id, name: sc.name }).then(function (r) { done("Saved")(r); drawPrograms(); });
+          } }),
+          h("button", { class: "sec small", text: "↑", onclick: function () { api("POST", "scenes/move", { id: sc.id, by: -1 }).then(function () { drawPrograms(); }); } }),
+          h("button", { class: "sec small", text: "↓", onclick: function () { api("POST", "scenes/move", { id: sc.id, by: 1 }).then(function () { drawPrograms(); }); } }),
+          h("button", { class: "bad small", text: "Delete", onclick: function () {
+            if (confirm("Delete the scene " + sc.name + " (and its times)?")) api("POST", "scenes/delete", { id: sc.id }).then(function (r) { done("Deleted")(r); drawPrograms(); });
+          } })]),
+        details,
+      ]));
+    });
+  }
+  $("scAdd").onclick = function () {
+    var n = $("scNew").value.trim(); if (!n) return;
+    api("POST", "scenes/save-current", { name: n }).then(function (r) { if (r.ok !== false) $("scNew").value = ""; done("Scene saved")(r); drawPrograms(); });
+  };
+  var SCH = [], DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  function drawSceneTimes() { SCH = P.schedules.map(function (x) { return JSON.parse(JSON.stringify(x)); }); drawSchRows(); }
+  function drawSchRows() {
+    var body = $("schRows"); body.textContent = "";
+    if (!SCH.length) body.appendChild(h("tr", {}, [h("td", { colspan: 5, class: "dim", text: "No times set." })]));
+    SCH.forEach(function (x, i) {
+      var sc = busy(h("select", {}, P.scenes.map(function (s) { return h("option", { value: s.id, text: s.name }); })));
+      sc.value = x.sceneId; sc.onchange = function () { x.sceneId = sc.value; };
+      var at = busy(h("input", { type: "time", value: x.at, style: "width:auto;min-width:0" })); at.onchange = function () { x.at = at.value; };
+      var days = h("span", { class: "inline" }, DAYS.map(function (d, k) {
+        var c = h("input", { type: "checkbox" }); c.checked = (x.days || []).indexOf(k + 1) >= 0;
+        c.onchange = function () { var set = (x.days || []).filter(function (n) { return n !== k + 1; }); if (c.checked) set.push(k + 1); x.days = set.sort(); };
+        return h("label", { class: "inline", style: "gap:.15rem" }, [c, h("span", { class: "dim", text: d })]);
+      }));
+      var on = h("input", { type: "checkbox" }); on.checked = x.enabled !== false; on.onchange = function () { x.enabled = on.checked; };
+      body.appendChild(h("tr", {}, [h("td", {}, [sc]), h("td", {}, [at]), h("td", {}, [days]), h("td", {}, [on]),
+        h("td", {}, [h("button", { class: "sec small", text: "✕", onclick: function () { SCH.splice(i, 1); drawSchRows(); } })])]));
+    });
+  }
+  $("schAdd").onclick = function () {
+    if (!P || !P.scenes.length) return msg("schMsg", "Save a scene first", "err");
+    progEditing = true; SCH.push({ id: "", sceneId: P.scenes[0].id, at: "08:00", days: [1, 2, 3, 4, 5], enabled: true }); drawSchRows();
+  };
+  $("schSave").onclick = function () {
+    progEditing = false;
+    api("PUT", "scene-schedules", SCH).then(function (r) { if (r.ok === false) msg("schMsg", r.message, "err"); else { msg("schMsg", "Saved", "ok"); drawPrograms(); } });
+  };
+
+  // ---- alerts ----
+  function drawAlerts() {
+    api("GET", "alerts").then(function (r) {
+      if (r.ok === false) { msg("alMsg", r.message, "err"); return; }
+      var a = r.settings;
+      $("alEmailTo").value = a.emailTo; $("alEmailFrom").value = a.emailFrom; $("alHost").value = a.smtpHost;
+      $("alPort").value = a.smtpPort; $("alSec").value = a.smtpSecurity; $("alUser").value = a.smtpUser;
+      $("alPass").value = ""; $("alPass").placeholder = r.hasPassword ? "(saved; leave blank to keep)" : "";
+      $("alHook").value = a.webhookUrl; $("alMin").value = a.offlineMinutes;
+      $("alScreens").checked = a.screens; $("alDisk").checked = a.disk; $("alCert").checked = a.certificate;
+      drawRecent(r.recent);
+    }).catch(function () {});
+  }
+  function drawRecent(list) {
+    var body = $("alRecent"); body.textContent = "";
+    (list || []).slice(0, 10).forEach(function (x) {
+      body.appendChild(h("tr", {}, [h("td", { class: "dim", style: "white-space:nowrap", text: new Date(x.atMs).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) }),
+        h("td", { text: x.text }), h("td", { class: "dim", text: x.result })]));
+    });
+  }
+  function alertBody() {
+    return { emailTo: $("alEmailTo").value.trim(), emailFrom: $("alEmailFrom").value.trim(), smtpHost: $("alHost").value.trim(),
+      smtpPort: parseInt($("alPort").value, 10) || 587, smtpSecurity: $("alSec").value, smtpUser: $("alUser").value.trim(),
+      smtpPassword: $("alPass").value, webhookUrl: $("alHook").value.trim(), offlineMinutes: parseInt($("alMin").value, 10) || 3,
+      screens: $("alScreens").checked, disk: $("alDisk").checked, certificate: $("alCert").checked };
+  }
+  $("alSec").onchange = function () { $("alPort").value = { starttls: 587, ssl: 465, none: 25 }[$("alSec").value]; };
+  $("alSave").onclick = function () {
+    api("PUT", "alerts", alertBody()).then(function (r) { if (r.ok === false) msg("alMsg", r.message, "err"); else { msg("alMsg", "Saved", "ok"); drawAlerts(); } });
+  };
+  $("alTest").onclick = function () {
+    msg("alMsg", "Saving and sending…");
+    api("PUT", "alerts", alertBody()).then(function (r) {
+      if (r.ok === false) return msg("alMsg", r.message, "err");
+      return api("POST", "alerts/test").then(function (t) { msg("alMsg", t.ok === false ? t.message : "Sent: check your inbox or channel", t.ok === false ? "err" : "ok"); drawAlerts(); });
+    });
+  };
   // Several files: one after another, with progress.
   $("libFile").onchange = function () {
     var files = Array.prototype.slice.call(this.files); this.value = "";
@@ -496,7 +753,7 @@
       body.appendChild(h("tr", {}, [
         h("td", {}, [h("span", { class: "dot" + (t.online ? " on" : ""), title: t.online ? "online" : "offline" })]),
         h("td", {}, [name]), h("td", {}, [zone]),
-        h("td", { class: "dim" }, [!t.online ? "offline" : !t.displayOn ? "display off" : (t.showing || "standby"),
+        h("td", { class: "dim" }, [!t.online ? "offline" : !t.displayOn ? "display off" : (t.showing || "standby") + (t.muted ? " · muted" : ""),
           t.online && t.liveStats ? h("div", { class: "dim small", text: t.liveStats }) : null]),
         h("td", { class: "dim", text: t.address || "–" }),
         h("td", { class: "dim", title: t.appVersion || "", text: !t.appVersion ? "–"

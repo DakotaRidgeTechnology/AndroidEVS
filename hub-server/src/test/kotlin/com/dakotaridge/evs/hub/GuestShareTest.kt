@@ -152,7 +152,7 @@ class GuestShareTest {
         startApplication()
         val tablet = Tv()
         fleet.controllerConnected(tablet)
-        assertEquals(listOf(LibraryVideo(lake.id, "Lake house", "library/${lake.id}.mp4")), tablet.last<Message.Library>()!!.videos)
+        assertEquals(listOf(LibraryVideo(lake.id, "Lake house", "library/${lake.id}.mp4", sizeBytes = 1)), tablet.last<Message.Library>()!!.videos)
 
         val farm = lib.add("video/mp4", "Farmhouse.mp4", 1, io.ktor.utils.io.ByteReadChannel(byteArrayOf(2)))
         lib.rename(lake.id, "Lake house, phase 2")

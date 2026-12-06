@@ -54,6 +54,10 @@ Wi-Fi). The first visit sets the admin password and asks for a one-time setup co
   kiosk, settings, HDMI-CEC and de-bloat; progress shows live). The hub uses the adb key
   of the user who ran `install-hub.sh`, so boxes set up from the hub need no OK on screen.
   A brand-new box is still set up once with `tools/provision-tv.sh`.
+* **Videos**: the video library (below), and per video *name* on screen: the video's
+  name, and a QR code to a web page (e.g. the project's page) if a link is given, in the
+  corner while it plays.
+* **Playlists & scenes**: playlists, scenes and scene times (below).
 * **Zones & guests**: add, rename, reorder, delete zones; which zones guests may share
   to; today's code, or a new one.
 * **Logo & colours**: the standby logo or video; accent and background colours for the
@@ -66,7 +70,24 @@ Wi-Fi). The first visit sets the admin password and asks for a one-time setup co
   changes on the hub's branch, lists them, and installs them (`git pull` and
   `install-hub.sh`, run as root by `evs-hub-update.service`; the log shows on the page).
   The same by hand: `sudo /opt/evs-hub/hub-update.sh`. The first time, run
-  `install-hub.sh` by hand once to get the updater.
+  `install-hub.sh` by hand once to get the updater. Also **Alerts** (below).
+
+### Alerts
+
+The hub reports, by email and/or a web hook, a screen offline for more than a few minutes
+(3 by default) and back again, its disk under 5 GB free, and the guest page's certificate
+within 14 days of running out. Screens whose display was turned off, or whose zone's
+display schedule has them asleep, aren't reported. Several at once come as one message.
+Set it on the admin page's **Hub** tab:
+
+* **Email**: the office's mail server (e.g. `smtp.office365.com`, port 587, STARTTLS, with
+  a mailbox's user and password; Microsoft 365 needs *Authenticated SMTP* on for that
+  mailbox). The password stays on the hub (`data/alerts.json`, readable by the hub only).
+* **Web hook**: a Slack or Discord channel's incoming-webhook address, or an
+  [ntfy](https://ntfy.sh) topic (`https://ntfy.sh/<a long random name>`) for
+  notifications on phones with the ntfy app.
+
+*Send a test* saves and sends one; the last alerts and how they went are listed below it.
 
 ### Guest page and its certificate
 
@@ -211,6 +232,33 @@ screen, then a video, then the next screen and another video. On the tablet, **V
 (beside the link box) lists them all: pick one, then tap a zone's *Show here*, or tap TVs
 and *Show on selected*. They are kept in the media
 folder (`library/`), until deleted; the nightly backup leaves them out (`--media` adds them).
+
+**Copies on the boxes:** each screen keeps its own copy of the library's videos and plays
+from it, so a busy network can't stutter a walkthrough and the hub isn't streaming to nine
+screens at once. Copies are fetched in the background after a video is added (what the
+screen is showing first); until a copy is there, the screen streams from the hub. A box
+always keeps 1.5 GB free, dropping the copies played longest ago; a video deleted from the
+library is deleted from the boxes too.
+
+**Playlists:** on the admin page (*Playlists & scenes*), several library videos one after
+another, round and round. Screens showing the same playlist change videos together and
+stay in step, as with a single video; a screen that reconnects joins where the others
+are. (WebM videos have no length the hub can read; a playlist with one plays, but its
+screens may drift apart between videos.) On the tablet, playlists are at the top of
+**Videos**.
+
+**Scenes:** what every screen shows, saved under a name: e.g. *Client walkthroughs* (a
+different home on each screen) and *After hours* (all on standby). Set the screens up,
+then *Save what's showing as a new scene* on the tablet's **Scenes** or the admin page;
+one tap puts every screen back. A scene can be changed screen by screen on the admin page;
+screens left out of a scene keep what they show. **Scene times** recall a scene by itself,
+e.g. *Client walkthroughs* at 8:00 on weekdays (displays on and off stay on the tablet's
+*Display schedule*).
+
+**Sound:** the tablet's **Sound** (and the admin page's Screens tab): louder, quieter and
+mute, for all TVs, a zone or one screen. Louder and quieter change the TV's own volume over
+HDMI-CEC, as with its remote (provisioning turns this on; screens provisioned before need
+*Update* once); a TV that doesn't take volume over HDMI-CEC still mutes.
 
 | | Recommended |
 |---|---|
