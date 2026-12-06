@@ -26,6 +26,8 @@ sealed interface Screen {
     data object Video : Screen
     data class Web(val url: String) : Screen
     data class Image(val url: String) : Screen
+    /** YouTube, kept on the hub's clock by the page (assets/youtube-sync.html). */
+    data class YouTube(val videoId: String, val startAtHubMs: Long, val startPositionMs: Long, val loop: Boolean) : Screen
 }
 
 /**
@@ -76,7 +78,11 @@ class PlaybackEngine(
         when (val s = cmd.source) {
             is MediaSource.HubFile -> playVideo("${HubLocator.httpBase(hubLocator.url())}/media/${s.path}", cmd)
             is MediaSource.StreamUrl -> playVideo(s.url, cmd)
-            is MediaSource.YouTube -> showWeb(youTubeEmbedUrl(s.videoId, cmd.loop))
+            is MediaSource.YouTube -> {
+                schedule = null
+                player.stop()
+                _screen.value = Screen.YouTube(s.videoId, cmd.startAtHubMs, cmd.startPositionMs, cmd.loop)
+            }
             is MediaSource.WebPage -> showWeb(s.url)
             is MediaSource.LiveStream -> {
                 // The relay's own player page: WebRTC, retries until the stream is there.
@@ -119,6 +125,9 @@ class PlaybackEngine(
         _screen.value = Screen.Web(url)
     }
 
+    /** The hub's clock now, for the YouTube page. */
+    fun hubNowMs(): Long = hub.clock.hubNow(hub.now())
+
     fun stop() {
         startJob?.cancel()
         schedule = null
@@ -157,9 +166,4 @@ class PlaybackEngine(
         )
     }
 
-    companion object {
-        fun youTubeEmbedUrl(videoId: String, loop: Boolean) =
-            "https://www.youtube.com/embed/$videoId?autoplay=1&controls=0&rel=0&playsinline=1" +
-                if (loop) "&loop=1&playlist=$videoId" else ""
-    }
 }

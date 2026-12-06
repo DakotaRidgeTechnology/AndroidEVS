@@ -1,0 +1,7 @@
+[Unit]
+Description=EVS hub: update from GitHub (git pull, then install-hub.sh)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/evs-hub/hub-update.sh
+TimeoutStartSec=45min

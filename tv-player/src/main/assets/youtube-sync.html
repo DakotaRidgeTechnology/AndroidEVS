@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html><head>
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{border:0;width:100%;height:100%}</style>
+</head><body>
+<div id="p"></div>
+<script>
+/*
+ * YouTube on every screen of a zone, in step. Each box plays its own copy (YouTube's
+ * terms allow only their player), so this keeps each copy on the hub's clock, the way the
+ * app does for video files:
+ *   - start: pause at the spot the video will have reached a moment from now, then press
+ *     play at that moment (learning how long "play" takes to show on this box);
+ *   - then every half second compare with the hub; small slips are evened out by playing
+ *     a little faster or slower for a moment, big ones by doing the start again.
+ * The app fills in CONFIG and gives window.EVS.hubNow() (the hub's clock, in ms).
+ */
+var CONFIG = /*CONFIG*/{"videoId":"dQw4w9WgXcQ","startAtHubMs":0,"startPositionMs":0,"loop":false,"origin":"https://com.dakotaridge.evs.tv"}/*END*/;
+
+function EvsSync(cfg, clock, log) {
+  var self = this, player = null, dur = 0, live = false;
+  var busy = false, lead = 1500, playLagMs = 80, samples = [], rateUntil = 0, timer = null;
+  log = log || function () {};
+
+  // Where the video should be (seconds) at hub time [at] (ms).
+  function target(at) {
+    var t = (cfg.startPositionMs + (at - cfg.startAtHubMs)) / 1000;
+    if (cfg.loop && dur > 0) t = ((t % dur) + dur) % dur;
+    return t;
+  }
+  self.target = target;
+
+  self.attach = function (p) {
+    player = p; dur = p.getDuration() || 0;
+    live = dur === 0 || (p.getVideoData && p.getVideoData() && p.getVideoData().isLive);
+    if (live) { p.playVideo(); log("live: no sync"); return; }
+    start(Math.max(clock() + 2500, cfg.startAtHubMs));
+    timer = setInterval(check, 500);
+  };
+
+  // Pause at the spot for hub moment [at], then press play just before it.
+  function start(at) {
+    busy = true; samples = [];
+    var pos = target(at);
+    if (!cfg.loop && dur > 0 && pos >= dur - 0.5) { busy = false; return; }
+    player.setPlaybackRate(1);
+    player.pauseVideo();
+    player.seekTo(Math.max(0, pos), true);
+    var wait = at - clock() - playLagMs;
+    log("start: at " + pos.toFixed(2) + "s in " + Math.round(wait) + "ms");
+    setTimeout(function () {
+      player.playVideo();
+      // Let it settle, then learn from how far off the start was.
+      setTimeout(function () {
+        var d = drift();
+        if (d !== null && Math.abs(d) < 1.5) playLagMs = Math.min(800, Math.max(0, playLagMs - d * 1000 * 0.7)); // late (d < 0): press play sooner
+        busy = false; samples = [];
+      }, 1200);
+    }, Math.max(0, wait));
+  }
+
+  // + means this screen is ahead of the hub (seconds).
+  function drift() {
+    if (player.getPlayerState() !== 1) return null;
+    return player.getCurrentTime() - target(clock());
+  }
+  self.drift = drift;
+
+  function check() {
+    if (busy) return;
+    var state = player.getPlayerState();
+    if (state === 0) { // ended
+      if (cfg.loop) start(clock() + lead);
+      return;
+    }
+    if (state === 2 || state === -1 || state === 5) { // paused or not started (ads, a tap): back in step
+      start(clock() + lead); return;
+    }
+    if (state !== 1) return; // buffering
+    var now = clock();
+    if (now < rateUntil) return;
+    if (rateUntil) { player.setPlaybackRate(1); rateUntil = 0; samples = []; return; }
+    var d = drift();
+    if (d === null) return;
+    // Near the loop point the two sides of "target" wrap at different times.
+    if (cfg.loop && dur > 0 && Math.abs(d) > dur / 2) d -= Math.sign(d) * dur;
+    samples.push(d); if (samples.length > 3) samples.shift();
+    if (samples.length < 3) return;
+    var avg = (samples[0] + samples[1] + samples[2]) / 3;
+    if (Math.abs(avg) > 1.0) { lead = Math.min(5000, lead + 500); start(clock() + lead); return; }
+    if (Math.abs(avg) < 0.06) return;
+    // Behind: a little faster for a moment. Ahead: a little slower. 1.25x / 0.75x for
+    // |avg| / 0.25 seconds makes up |avg|.
+    var rate = avg < 0 ? 1.25 : 0.75;
+    player.setPlaybackRate(rate);
+    rateUntil = now + Math.abs(avg) / 0.25 * 1000;
+    log("drift " + Math.round(avg * 1000) + "ms: " + rate + "x for " + Math.round(rateUntil - now) + "ms");
+  }
+
+  self.stop = function () { if (timer) clearInterval(timer); };
+}
+
+// The hub's clock: read from the app once a second, run on the page's own clock between.
+var hubOffset = null;
+function hubClock() {
+  if (hubOffset === null) hubOffset = window.EVS.hubNow() - performance.now();
+  return performance.now() + hubOffset;
+}
+setInterval(function () { if (window.EVS) hubOffset = window.EVS.hubNow() - performance.now(); }, 1000);
+
+var sync, ytPlayer;
+function onYouTubeIframeAPIReady() {
+  ytPlayer = new YT.Player("p", {
+    videoId: CONFIG.videoId,
+    host: "https://www.youtube.com",
+    playerVars: { autoplay: 1, controls: 0, rel: 0, playsinline: 1, disablekb: 1, iv_load_policy: 3, fs: 0, origin: CONFIG.origin },
+    events: {
+      onReady: function (e) {
+        sync = new EvsSync(CONFIG, hubClock, function (m) { console.log("evs-yt: " + m); });
+        // Start loading; the length is known once a little has loaded. Then the sync
+        // takes over (it pauses at the right spot and starts on time).
+        e.target.mute();
+        e.target.playVideo();
+        var tries = 0;
+        (function ready() {
+          if (e.target.getDuration() > 0 || ++tries > 20) { e.target.unMute(); sync.attach(e.target); } else setTimeout(ready, 200);
+        })();
+      },
+      onError: function (e) { console.log("evs-yt: error " + e.data); }
+    }
+  });
+}
+if (window.EVS) {
+  var s = document.createElement("script");
+  s.src = "https://www.youtube.com/iframe_api";
+  document.head.appendChild(s);
+}
+</script>
+</body></html>

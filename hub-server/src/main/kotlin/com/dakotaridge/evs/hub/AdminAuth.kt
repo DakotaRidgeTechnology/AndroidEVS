@@ -1,6 +1,8 @@
 package com.dakotaridge.evs.hub
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.SecureRandom
@@ -11,7 +13,8 @@ import javax.crypto.spec.PBEKeySpec
 /**
  * The admin page's password. Until one is set, setting it needs the one-time setup code
  * in [dir]/admin-setup-code, which only someone with access to the hub can read
- * (install-hub.sh prints it). Sessions last 12 hours and end when the hub restarts.
+ * (install-hub.sh prints it). Sessions last 12 hours; they're kept (hashed) in
+ * [dir]/admin-sessions.json, so a hub update or restart doesn't sign anyone out.
  */
 class AdminAuth(private val dir: File?, private val clock: () -> Long = System::currentTimeMillis) {
     @Serializable private data class Stored(val salt: String, val hash: String, val iterations: Int)
@@ -20,7 +23,11 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
     private val file = dir?.let { File(it, "admin.json") }
     private var stored: Stored? = file?.takeIf { it.exists() }?.let { runCatching { Json.decodeFromString(Stored.serializer(), it.readText()) }.getOrNull() }
     private var memoryCode: String? = null
-    private val sessions = HashMap<String, Long>()
+    private val sessionFile = dir?.let { File(it, "admin-sessions.json") }
+    /** sha256(session) -> expiry. */
+    private val sessions: HashMap<String, Long> = sessionFile?.takeIf { it.exists() }?.let { f ->
+        runCatching { HashMap(Json.decodeFromString(SESSIONS, f.readText())) }.getOrNull()
+    } ?: HashMap()
     private val failures = ArrayList<Long>()
 
     val hasPassword: Boolean @Synchronized get() = stored != null
@@ -52,7 +59,7 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
         val salt = ByteArray(16).also(random::nextBytes)
         stored = Stored(b64(salt), b64(hash(new, salt, ITERATIONS)), ITERATIONS)
         file?.let { it.parentFile.mkdirs(); it.writeText(Json.encodeToString(Stored.serializer(), stored!!)); it.setReadable(false, false); it.setReadable(true, true) }
-        sessions.clear()
+        sessions.clear(); saveSessions()
         return Result.Ok(newSession())
     }
 
@@ -66,13 +73,30 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
 
     @Synchronized
     fun isValid(session: String?): Boolean {
-        val exp = sessions[session ?: return false] ?: return false
-        if (clock() > exp) { sessions -= session; return false }
+        val key = sessionKey(session ?: return false)
+        val exp = sessions[key] ?: return false
+        if (clock() > exp) { sessions -= key; saveSessions(); return false }
         return true
     }
 
     @Synchronized
-    fun logout(session: String?) { sessions -= session ?: return }
+    fun logout(session: String?) { sessions -= sessionKey(session ?: return); saveSessions() }
+
+    private fun sessionKey(s: String) =
+        java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun saveSessions() {
+        val f = sessionFile ?: return
+        val now = clock()
+        sessions.entries.removeAll { it.value < now }
+        runCatching {
+            f.parentFile.mkdirs()
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(Json.encodeToString(SESSIONS, sessions))
+            tmp.setReadable(false, false); tmp.setReadable(true, true)
+            tmp.renameTo(f)
+        }
+    }
 
     private fun matches(password: String): Boolean {
         val s = stored ?: return false
@@ -87,7 +111,8 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
 
     private fun newSession(): String {
         val t = ByteArray(24).also(random::nextBytes).joinToString("") { "%02x".format(it) }
-        sessions[t] = clock() + 12 * 3600_000L
+        sessions[sessionKey(t)] = clock() + 12 * 3600_000L
+        saveSessions()
         return t
     }
 
@@ -97,5 +122,8 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
     private fun b64(b: ByteArray) = Base64.getEncoder().encodeToString(b)
     private fun unb64(s: String) = Base64.getDecoder().decode(s)
 
-    companion object { const val ITERATIONS = 210_000 }
+    companion object {
+        const val ITERATIONS = 210_000
+        private val SESSIONS = MapSerializer(String.serializer(), Long.serializer())
+    }
 }

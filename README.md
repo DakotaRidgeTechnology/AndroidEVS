@@ -62,7 +62,11 @@ Wi-Fi). The first visit sets the admin password and asks for a one-time setup co
   screens. The page checks when you open it; no token is needed while the repository is
   public. An APK can also be uploaded by hand. The tablet can download its app from
   `http://<hub>:8080/apps/controller-tablet.apk`.
-* **Hub**: version, certificate, password.
+* **Hub**: version, certificate, password, and **Update the hub**: checks GitHub for new
+  changes on the hub's branch, lists them, and installs them (`git pull` and
+  `install-hub.sh`, run as root by `evs-hub-update.service`; the log shows on the page).
+  The same by hand: `sudo /opt/evs-hub/hub-update.sh`. The first time, run
+  `install-hub.sh` by hand once to get the updater.
 
 ### Guest page and its certificate
 

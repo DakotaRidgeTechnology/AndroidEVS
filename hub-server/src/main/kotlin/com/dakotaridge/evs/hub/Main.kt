@@ -75,10 +75,11 @@ fun main() {
         // the copy of provision-tv.sh that install-hub.sh puts beside the hub.
         val home = hubHome()
         val stateDir = dataDir.absoluteFile.parentFile ?: dataDir
+        val repo = System.getenv("EVS_GITHUB_REPO") ?: "DakotaRidgeTechnology/AndroidEVS"
+        val apps = Apps(File(System.getenv("EVS_APPS_DIR") ?: File(stateDir, "apps").path), File(dataDir, "github-token"), repo = repo)
         val admin = AdminContext(
             auth = AdminAuth(dataDir),
-            apps = Apps(File(System.getenv("EVS_APPS_DIR") ?: File(stateDir, "apps").path), File(dataDir, "github-token"),
-                repo = System.getenv("EVS_GITHUB_REPO") ?: "DakotaRidgeTechnology/AndroidEVS"),
+            apps = apps,
             provisioner = Provisioner(
                 script = File(System.getenv("EVS_PROVISION_SCRIPT") ?: File(home, "tools/provision-tv.sh").path),
                 reportDir = File(stateDir, "provision-reports"),
@@ -87,6 +88,7 @@ fun main() {
             settingsFile = File(dataDir, "settings.json"),
             hubVersion = File(home, "VERSION").takeIf { it.exists() }?.readText()?.trim() ?: "dev",
             certInfo = keyStore?.let { Tls.describe(it) },
+            hubUpdate = HubUpdate(home, dataDir, token = { apps.token }, repo = repo),
         )
         if (!admin.auth.hasPassword) log.info("Admin page: http://<this hub>:{}/admin, setup code {}", port, admin.auth.setupCode())
         hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost,

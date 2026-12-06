@@ -32,6 +32,7 @@ class AdminContext(
     val settingsFile: File?,
     val hubVersion: String = "dev",
     val certInfo: String? = null,
+    val hubUpdate: HubUpdate? = null,
 )
 
 const val ADMIN_COOKIE = "evs_admin"
@@ -215,6 +216,22 @@ fun Route.adminRoutes(
         val r = call.body(TokenReq.serializer()) ?: return@post call.no("Bad request")
         ctx.apps.token = r.token
         call.ok()
+    }
+
+    get("/admin/api/hub/check") {
+        if (!call.allowed()) return@get call.refuse()
+        val u = ctx.hubUpdate ?: return@get call.no("Not available on this hub")
+        call.json(HubUpdate.Status.serializer(), u.check())
+    }
+    get("/admin/api/hub/update") {
+        if (!call.allowed()) return@get call.refuse()
+        val u = ctx.hubUpdate ?: return@get call.no("Not available on this hub")
+        call.json(HubUpdate.Status.serializer(), u.status())
+    }
+    post("/admin/api/hub/update") {
+        if (!call.allowed()) return@post call.refuse()
+        val u = ctx.hubUpdate ?: return@post call.no("Not available on this hub")
+        call.result(u.request())
     }
 
     post("/admin/api/provision") {

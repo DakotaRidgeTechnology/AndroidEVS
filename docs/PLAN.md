@@ -41,7 +41,8 @@ Tablet (EVS Control) ──WebSocket──► Hub (always-on box) ◄──WebSo
    modulo the video length.
 
 Expected accuracy on wired Ethernet: within a few frames for hub files and direct video
-URLs. YouTube (embedded player) is best-effort only; web pages are not time-based.
+URLs. YouTube plays in YouTube's own player on each screen, kept on the hub's clock
+through its player API (within about 0.1 s, a few seconds after the start); web pages are not time-based.
 
 ## Content sources
 
@@ -49,7 +50,7 @@ URLs. YouTube (embedded player) is best-effort only; web pages are not time-base
 |---|---|---|
 | Client video files | Hub library → ExoPlayer, cached on each TV (planned) | Yes, frame-level |
 | Direct video URLs (MP4/HLS/DASH) | ExoPlayer | Yes |
-| YouTube | Official embedded player in a WebView (stays within YouTube's terms; ads can't be removed) | Approximate |
+| YouTube | Official embedded player in a WebView, timed through the IFrame API (stays within YouTube's terms; ads can't be removed and pause the sync) | ~0.1 s |
 | Web pages | Full-screen WebView | n/a |
 
 ## Guest sharing

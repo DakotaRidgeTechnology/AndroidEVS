@@ -204,9 +204,19 @@
     <div><div class="dim">Certificate</div><div id="hubCert"></div></div>
   </div>
   <div class="card">
-    <strong>Update the hub itself</strong>
-    <p class="dim">On the hub: <code>cd ~/androidevs &amp;&amp; git pull &amp;&amp; sudo tools/install-hub.sh</code>. Settings and
-    data are kept. Backups: <code>sudo /opt/evs-hub/hub-backup.sh</code> (also nightly).</p>
+    <strong>Update the hub</strong>
+    <p class="dim">Gets the newest hub from GitHub and installs it (a few minutes). Settings and data are kept. The hub
+    restarts at the end: the screens keep showing what they show and reconnect by themselves.</p>
+    <div class="row">
+      <button class="sec" id="hubCheck">Check for updates</button>
+      <button id="hubUpdate" class="hidden">Update the hub</button>
+    </div>
+    <div id="hubMsg" class="msg"></div>
+    <ul id="hubChanges" class="dim" style="margin:.5rem 0 0;padding-left:1.2rem"></ul>
+    <pre id="hubLog" class="hidden" style="max-height:18rem;overflow:auto;background:#0b1120;color:#cbd5e1;padding:.6rem;border-radius:6px;font-size:.8rem;white-space:pre-wrap"></pre>
+    <p class="dim" style="margin-top:.8rem">By hand on the hub: <code>sudo /opt/evs-hub/hub-update.sh</code> (or
+    <code>cd ~/androidevs &amp;&amp; git pull &amp;&amp; sudo tools/install-hub.sh</code>). Backups:
+    <code>sudo /opt/evs-hub/hub-backup.sh</code> (also nightly).</p>
   </div>
   <div class="card">
     <strong>Admin password</strong>
@@ -288,6 +298,7 @@
       Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (x) { x.classList.toggle("on", x === b); });
       Array.prototype.forEach.call(document.querySelectorAll("[data-page]"), function (p) { p.classList.toggle("hidden", p.dataset.page !== b.dataset.tab); });
       if (b.dataset.tab === "apps") $("appCheck").click();
+      if (b.dataset.tab === "hub" && !hubPolling) $("hubCheck").click();
     };
   });
 
@@ -473,6 +484,53 @@
     $("hubVersion").textContent = S.hub.version;
     $("hubCert").textContent = S.hub.certificate || "none (guest page off)";
   }
+  // ---- updating the hub ----
+  var hubPolling = null, hubSawRunning = false, hubLost = 0;
+  function drawHubUpdate(u, checked) {
+    if (u.ok === false) { msg("hubMsg", u.message, "err"); return; }
+    var ul = $("hubChanges"); ul.innerHTML = "";
+    $("hubUpdate").classList.add("hidden");
+    if (!u.available) { msg("hubMsg", "This hub doesn't have the updater yet: run install-hub.sh on the hub once (by hand).", "err"); return; }
+    if (u.running) { msg("hubMsg", "Updating…"); showLog(u.log); return; }
+    if (u.error) { msg("hubMsg", u.error, "err"); }
+    else if (checked && u.behind === 0) msg("hubMsg", "Up to date (" + (u.branch || "") + " " + (u.commit || "").slice(0, 7) + ")", "ok");
+    else if (checked && u.behind > 0) {
+      msg("hubMsg", u.behind + (u.behind === 1 ? " change" : " changes") + " to install:");
+      u.changes.forEach(function (c) { ul.appendChild(h("li", { text: c })); });
+      if (u.behind > u.changes.length) ul.appendChild(h("li", { text: "… and " + (u.behind - u.changes.length) + " more" }));
+      $("hubUpdate").classList.remove("hidden");
+    }
+    if (u.last === "failed") { msg("hubMsg", "The last update failed" + (u.lastAt ? " (" + new Date(u.lastAt).toLocaleString() + ")" : "") + ": see the log below", "err"); showLog(u.log); }
+  }
+  function showLog(t) { var p = $("hubLog"); if (!t) return; p.classList.remove("hidden"); p.textContent = t; p.scrollTop = p.scrollHeight; }
+  $("hubCheck").onclick = function () {
+    msg("hubMsg", "Asking GitHub…"); $("hubLog").classList.add("hidden");
+    api("GET", "hub/check").then(function (u) { drawHubUpdate(u, true); }).catch(function () { msg("hubMsg", "Couldn't reach the hub", "err"); });
+  };
+  $("hubUpdate").onclick = function () {
+    if (!confirm("Update the hub now? It takes a few minutes and the hub restarts at the end.")) return;
+    api("POST", "hub/update").then(function (r) {
+      if (r.ok === false) return msg("hubMsg", r.message, "err");
+      $("hubUpdate").classList.add("hidden"); $("hubChanges").innerHTML = "";
+      msg("hubMsg", "Updating… (a few minutes; this page keeps watching)");
+      hubSawRunning = false; hubLost = 0;
+      hubPolling = setInterval(pollHubUpdate, 3000);
+    });
+  };
+  function pollHubUpdate() {
+    fetch("/admin/api/hub/update", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (u) {
+      if (u.running) { hubSawRunning = true; msg("hubMsg", "Updating…"); showLog(u.log); return; }
+      if (!hubSawRunning && !hubLost) return; // not started yet
+      clearInterval(hubPolling); hubPolling = null;
+      showLog(u.log);
+      if (u.last === "ok") { msg("hubMsg", "Updated. Reloading this page…", "ok"); setTimeout(function () { location.reload(); }, 2500); }
+      else msg("hubMsg", "The update failed: see the log below. The hub is still running its earlier version.", "err");
+    }).catch(function () {
+      hubLost++; msg("hubMsg", "The hub is restarting…");
+      if (hubLost > 200) { clearInterval(hubPolling); hubPolling = null; msg("hubMsg", "The hub hasn't come back after 10 minutes: check it (journalctl -u evs-hub -n 50)", "err"); }
+    });
+  }
+
   $("changePw").onclick = function () {
     api("POST", "setup", { old: $("oldPw").value, password: $("newPw").value }).then(function (r) {
       if (r.ok) { $("oldPw").value = $("newPw").value = ""; msg("pwMsg", "Password changed", "ok"); } else msg("pwMsg", r.message, "err");

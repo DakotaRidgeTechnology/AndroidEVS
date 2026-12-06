@@ -108,6 +108,7 @@ private fun TvScreen(app: EvsTvApp) {
         when (val s = screen) {
             Screen.Video -> VideoSurface(app)
             is Screen.Web -> WebSurface(s.url)
+            is Screen.YouTube -> YouTubeSurface(app, s)
             is Screen.Image -> RemoteImage(s.url)
             Screen.Idle -> StandbyScreen(app, connected)
         }
@@ -162,30 +163,13 @@ private fun WebSurface(url: String) {
         update = { view ->
             if (view.tag != url) {
                 view.tag = url
-                if (url.startsWith(YOUTUBE_EMBED)) {
-                    // YouTube refuses an embed with no Referer ("Error 153"), which is what a
-                    // WebView sends when it opens the embed URL itself. Put the player in a
-                    // page of our own, with an origin naming this app, as YouTube asks of apps.
-                    view.loadDataWithBaseURL(APP_ORIGIN, youTubePage(url), "text/html", "utf-8", null)
-                } else {
-                    view.loadUrl(url)
-                }
+                view.loadUrl(url)
             }
         },
         onRelease = { it.destroy() },
     )
 }
 
-private const val YOUTUBE_EMBED = "https://www.youtube.com/embed/"
-private const val APP_ORIGIN = "https://com.dakotaridge.evs.tv"
-
-private fun youTubePage(embedUrl: String): String {
-    val src = embedUrl + "&origin=" + java.net.URLEncoder.encode(APP_ORIGIN, "UTF-8")
-    return """<!DOCTYPE html><html><head><meta name="referrer" content="strict-origin-when-cross-origin">
-        |<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{border:0;width:100%;height:100%}</style>
-        |</head><body><iframe src="$src" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-        |referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></body></html>""".trimMargin()
-}
 
 /** Shown whenever nothing is playing, and right after boot. */
 @Composable
