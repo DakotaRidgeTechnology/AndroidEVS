@@ -108,6 +108,7 @@ private fun TvScreen(app: EvsTvApp) {
         when (val s = screen) {
             Screen.Video -> VideoSurface(app)
             is Screen.Web -> WebSurface(s.url)
+            is Screen.Live -> LiveSurface(app, s)
             is Screen.YouTube -> YouTubeSurface(app, s)
             is Screen.Image -> RemoteImage(s.url)
             Screen.Idle -> StandbyScreen(app, connected)

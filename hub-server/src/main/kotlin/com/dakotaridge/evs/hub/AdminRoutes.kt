@@ -54,6 +54,7 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class AdminTvView(
     val id: String, val name: String, val zone: String?, val online: Boolean, val address: String?,
     val appVersion: String?, val model: String, val showing: String?, val displayOn: Boolean,
+    val liveStats: String? = null,
 )
 @Serializable data class AdminZoneView(val id: String, val name: String, val guests: Boolean, val tvs: Int)
 @Serializable data class AdminHubView(
@@ -133,7 +134,7 @@ fun Route.adminRoutes(
             zones = fleet.zones.map { z -> AdminZoneView(z.id, z.name, z.guestsAllowed, tvs.count { it.status.zone == z.id }) },
             tvs = tvs.map { t ->
                 val s = t.status
-                AdminTvView(s.tvId, s.name, s.zone, s.online, t.address, t.appVersion, s.model, s.playback.source?.title, s.playback.displayOn)
+                AdminTvView(s.tvId, s.name, s.zone, s.online, t.address, t.appVersion, s.model, s.playback.source?.title, s.playback.displayOn, s.playback.liveStats)
             },
             theme = fleet.theme, standby = standby.current, apps = ctx.apps.status(),
         )

@@ -111,6 +111,8 @@ data class PlaybackState(
     val externalActivity: String? = null,
     /** The box is awake. Asleep normally means the TV was put in standby over HDMI-CEC. */
     val displayOn: Boolean = true,
+    /** While showing a live stream: what the box receives and draws, e.g. "1920x1080 30fps, 9.8 Mbit/s". */
+    val liveStats: String? = null,
 )
 
 /** The hub's view of one TV, as sent to controllers. */

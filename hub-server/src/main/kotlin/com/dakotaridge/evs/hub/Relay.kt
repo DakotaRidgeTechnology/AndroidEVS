@@ -60,7 +60,48 @@ class Relay(
         if (r.statusCode() == 201) {
             shares[path] = Share(path, MediaSource.LiveStream(path, playPort), location)
         }
-        return Answer(r.statusCode(), r.body(), location)
+        return Answer(r.statusCode(), if (r.statusCode() == 201) withBitrate(r.body()) else r.body(), location)
+    }
+
+    companion object {
+        /**
+         * Tell the guest's browser how much it may send. Chrome and Edge otherwise start
+         * at a few hundred kbit/s and only go up as the receiver reports bandwidth, which the
+         * relay doesn't: shared screens stayed near 5 Mbit/s and text came out blocky. These
+         * are Chrome's own fmtp parameters (kbit/s), on each video codec of the answer.
+         */
+        fun withBitrate(answer: String, startKbps: Int = 6_000, minKbps: Int = 3_000, maxKbps: Int = 8_000): String {
+            val extra = "x-google-start-bitrate=$startKbps;x-google-min-bitrate=$minKbps;x-google-max-bitrate=$maxKbps"
+            val nl = if ("\r\n" in answer) "\r\n" else "\n"
+            val out = ArrayList<String>()
+            var video = false
+            var pending = emptyList<String>()   // video payload types without an fmtp line yet
+            fun flush() { pending.forEach { out += "a=fmtp:$it $extra" }; pending = emptyList() }
+            for (line in answer.split(nl)) {
+                if (line.startsWith("m=")) {
+                    if (video) flush()
+                    video = line.startsWith("m=video")
+                    out += line; continue
+                }
+                if (video && line.startsWith("a=rtpmap:")) {
+                    val pt = line.substringAfter(':').substringBefore(' ')
+                    val codec = line.substringAfter(' ').substringBefore('/').lowercase()
+                    if (codec !in setOf("rtx", "red", "ulpfec", "flexfec-03")) pending = pending + pt
+                    out += line; continue
+                }
+                if (video && line.startsWith("a=fmtp:")) {
+                    val pt = line.substringAfter(':').substringBefore(' ')
+                    if (pt in pending) { pending = pending - pt; out += "$line;$extra"; continue }
+                }
+                out += line
+            }
+            if (video) {
+                // Before the final empty line, if the SDP ends with a newline.
+                val tail = if (out.lastOrNull() == "") out.removeAt(out.size - 1) else null
+                flush(); tail?.let { out += it }
+            }
+            return out.joinToString(nl)
+        }
     }
 
     /** End a share on the relay (the guest stopped). */

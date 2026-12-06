@@ -25,6 +25,8 @@ sealed interface Screen {
     data object Idle : Screen
     data object Video : Screen
     data class Web(val url: String) : Screen
+    /** A live stream from the relay (WHEP), in the app's own player page. */
+    data class Live(val whepUrl: String) : Screen
     data class Image(val url: String) : Screen
     /** YouTube, kept on the hub's clock by the page (assets/youtube-sync.html). */
     data class YouTube(val videoId: String, val startAtHubMs: Long, val startPositionMs: Long, val loop: Boolean) : Screen
@@ -85,9 +87,13 @@ class PlaybackEngine(
             }
             is MediaSource.WebPage -> showWeb(s.url)
             is MediaSource.LiveStream -> {
-                // The relay's own player page: WebRTC, retries until the stream is there.
+                // WebRTC from the relay, in the app's own page (live-player.html): 1080p-sized,
+                // retries until the stream is there, and reports what it gets (liveStats).
                 val host = HubLocator.httpBase(hubLocator.url()).substringAfter("://").substringBeforeLast(':')
-                showWeb("http://$host:${s.port}/${s.path}/?controls=false&muted=false&autoplay=true&playsinline=true")
+                schedule = null
+                player.stop()
+                liveStats = null
+                _screen.value = Screen.Live("http://$host:${s.port}/${s.path}/whep")
             }
             is MediaSource.HubImage -> {
                 schedule = null
@@ -123,6 +129,15 @@ class PlaybackEngine(
         schedule = null
         player.stop()
         _screen.value = Screen.Web(url)
+    }
+
+    @Volatile private var liveStats: String? = null
+
+    /** From the live player page, every few seconds: passed on to the hub (admin page). */
+    fun liveStats(text: String) {
+        if (_screen.value !is Screen.Live) return
+        liveStats = text.take(200)
+        report()
     }
 
     /** The hub's clock now, for the YouTube page. */
@@ -161,6 +176,7 @@ class PlaybackEngine(
                     atHubMs = hub.clock.hubNow(hub.now()),
                     externalActivity = externalActivity,
                     displayOn = displayOn(),
+                    liveStats = liveStats.takeIf { _screen.value is Screen.Live },
                 )
             )
         )

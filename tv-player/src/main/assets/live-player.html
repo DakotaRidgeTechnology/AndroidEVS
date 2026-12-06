@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<!-- 1920 CSS pixels wide (the app turns on the wide viewport): the video is laid out at 1080p
+     size on every box, whatever its screen density. -->
+<meta name="viewport" content="width=1920">
+<style>
+html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#msg{position:absolute;left:0;right:0;bottom:40px;text-align:center;color:#888;font:28px sans-serif}
+</style>
+</head><body>
+<video id="v" autoplay playsinline></video>
+<div id="msg"></div>
+<script>
+/*
+ * A live stream from the hub's relay (mediamtx) over WebRTC (WHEP): screen shares, AirPlay,
+ * HDMI inputs. Retries until the stream is there and after it drops. Every 5 s it tells the
+ * app (window.EVS.stats) what it receives and draws, which the admin page shows per screen.
+ * The app fills in CONFIG.
+ */
+var CONFIG = /*CONFIG*/{"whep":"http://127.0.0.1:8889/test/whep"}/*END*/;
+
+var video = document.getElementById("v"), msg = document.getElementById("msg");
+var pc = null, session = null, retry = null, last = null;
+
+function say(t) { msg.textContent = t || ""; }
+
+function schedule(ms) {
+  if (retry) return;
+  retry = setTimeout(function () { retry = null; start(); }, ms);
+}
+
+function stop() {
+  if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+  if (session) { fetch(session, { method: "DELETE" }).catch(function () {}); session = null; }
+}
+
+function start() {
+  stop();
+  var p = pc = new RTCPeerConnection();
+  p.addTransceiver("video", { direction: "recvonly" });
+  p.addTransceiver("audio", { direction: "recvonly" });
+  p.ontrack = function (e) {
+    // Play as soon as frames arrive: no extra buffering beyond what the network needs.
+    if (e.receiver && "jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0;
+    if (!video.srcObject) video.srcObject = new MediaStream();
+    video.srcObject.addTrack(e.track);
+    video.play().catch(function () {});
+  };
+  p.onconnectionstatechange = function () {
+    if (p !== pc) return;
+    if (p.connectionState === "connected") say("");
+    if (p.connectionState === "failed" || p.connectionState === "closed") { say("Reconnecting…"); schedule(1000); }
+    if (p.connectionState === "disconnected") schedule(3000);
+  };
+  p.createOffer().then(function (o) { return p.setLocalDescription(o); }).then(function () {
+    return new Promise(function (done) {
+      if (p.iceGatheringState === "complete") return done();
+      p.onicegatheringstatechange = function () { if (p.iceGatheringState === "complete") done(); };
+      setTimeout(done, 1500);
+    });
+  }).then(function () {
+    return fetch(CONFIG.whep, { method: "POST", headers: { "Content-Type": "application/sdp" }, body: p.localDescription.sdp });
+  }).then(function (r) {
+    if (r.status === 404) throw new Error("not live yet");
+    if (r.status !== 201) throw new Error("relay answered " + r.status);
+    var loc = r.headers.get("Location");
+    if (loc) session = new URL(loc, CONFIG.whep).toString();
+    return r.text();
+  }).then(function (sdp) {
+    if (p !== pc) return;
+    return p.setRemoteDescription({ type: "answer", sdp: sdp });
+  }).catch(function (e) {
+    if (p !== pc) return;
+    say(e.message === "not live yet" ? "Waiting for the picture…" : "Reconnecting…");
+    schedule(2000);
+  });
+}
+
+// What this box gets and draws, for the admin page.
+function report() {
+  if (!pc || !window.EVS) return;
+  pc.getStats().then(function (st) {
+    var v = null;
+    st.forEach(function (x) { if (x.type === "inbound-rtp" && x.kind === "video") v = x; });
+    if (!v) return;
+    var now = performance.now(), kbps = 0, lost = 0, dropped = 0;
+    if (last) {
+      var dt = (now - last.at) / 1000;
+      kbps = (v.bytesReceived - last.bytes) * 8 / dt / 1000;
+      lost = (v.packetsLost || 0) - last.lost;
+      dropped = (v.framesDropped || 0) - last.dropped;
+    }
+    last = { at: now, bytes: v.bytesReceived, lost: v.packetsLost || 0, dropped: v.framesDropped || 0 };
+    var r = video.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    var parts = [
+      (v.frameWidth || 0) + "x" + (v.frameHeight || 0) + " " + Math.round(v.framesPerSecond || 0) + "fps",
+      (kbps / 1000).toFixed(1) + " Mbit/s",
+      "drawn " + Math.round(r.width * dpr) + "x" + Math.round(r.height * dpr) + " on " + screen.width * dpr + "x" + screen.height * dpr,
+    ];
+    if (v.decoderImplementation) parts.push("decoder " + v.decoderImplementation);
+    if (lost > 0) parts.push(lost + " packets lost");
+    if (dropped > 0) parts.push(dropped + " frames dropped");
+    window.EVS.stats(parts.join(", "));
+  }).catch(function () {});
+}
+setInterval(report, 5000);
+
+start();
+</script>
+</body></html>

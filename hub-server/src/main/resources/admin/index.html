@@ -387,7 +387,8 @@
       body.appendChild(h("tr", {}, [
         h("td", {}, [h("span", { class: "dot" + (t.online ? " on" : ""), title: t.online ? "online" : "offline" })]),
         h("td", {}, [name]), h("td", {}, [zone]),
-        h("td", { class: "dim", text: !t.online ? "offline" : !t.displayOn ? "display off" : (t.showing || "standby") }),
+        h("td", { class: "dim" }, [!t.online ? "offline" : !t.displayOn ? "display off" : (t.showing || "standby"),
+          t.online && t.liveStats ? h("div", { class: "dim small", text: t.liveStats }) : null]),
         h("td", { class: "dim", text: t.address || "–" }),
         h("td", { class: "dim", title: t.appVersion || "", text: !t.appVersion ? "–"
           : t.appVersion.indexOf("+") < 0 ? "older build: update" : t.appVersion.split("+")[1] }),
