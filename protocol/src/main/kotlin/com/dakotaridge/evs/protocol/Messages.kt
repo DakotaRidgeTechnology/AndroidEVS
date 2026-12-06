@@ -95,7 +95,18 @@ sealed interface Message {
     @Serializable @SerialName("open_app")
     data class OpenApp(val target: Target, val app: String?) : Message
 
+    /** Add or change ([Welcome.id] given) a welcome. */
+    @Serializable @SerialName("save_welcome")
+    data class SaveWelcome(val welcome: Welcome) : Message
+
+    /** Take a welcome down (or cancel it before it starts). */
+    @Serializable @SerialName("delete_welcome")
+    data class DeleteWelcome(val id: String) : Message
+
     // ---- hub -> TV ----
+    /** Show [text] (and [subtitle]) over everything; null [text]: take it down. */
+    @Serializable @SerialName("show_welcome")
+    data class ShowWelcome(val text: String?, val subtitle: String? = null) : Message
     /** Open [app] ([StreamingApps]) in front of the player; null: the player back in front. */
     @Serializable @SerialName("launch_app")
     data class LaunchApp(val app: String?) : Message
@@ -185,6 +196,14 @@ sealed interface Message {
     /** The hub's HDMI inputs (capture cards plugged in now), for the tablet's input picker. */
     @Serializable @SerialName("inputs")
     data class Inputs(val inputs: List<InputInfo>) : Message
+
+    /** The presentations uploaded on the admin page. Sent on connect and on change. */
+    @Serializable @SerialName("presentations")
+    data class Presentations(val presentations: List<Presentation>) : Message
+
+    /** The welcomes on now or to come. Sent on connect and on change. */
+    @Serializable @SerialName("welcomes")
+    data class Welcomes(val welcomes: List<Welcome>) : Message
 
     // ---- hub -> TVs and controllers ----
     /** The current standby screen; null means the built-in default. Sent on connect and on change. */

@@ -153,6 +153,10 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     private val inputs: StateFlow<List<com.dakotaridge.evs.protocol.InputInfo>> = hub.incoming.filterIsInstance<Message.Inputs>()
         .map { it.inputs }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val thumbLoaded = HashMap<String, Long>()
+    private val presentations: StateFlow<List<com.dakotaridge.evs.protocol.Presentation>> = hub.incoming.filterIsInstance<Message.Presentations>()
+        .map { it.presentations }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val welcomes: StateFlow<List<com.dakotaridge.evs.protocol.Welcome>> = hub.incoming.filterIsInstance<Message.Welcomes>()
+        .map { it.welcomes }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
         viewModelScope.launch {
@@ -178,7 +182,9 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
     ) { (c, err, f), sb, up, sch, r ->
         ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, r.zones, r.standbyImage, r.update, r.library.videos, r.library.playlists, r.scenes,
             appBuild = updater.installed)
-    }.combine(combine(thumbnails, inputs, ::Pair)) { st, (th, ins) -> st.copy(thumbnails = th, inputs = ins) }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
+    }.combine(combine(thumbnails, inputs, presentations, welcomes, ::Quad)) { st, q ->
+        st.copy(thumbnails = q.a, inputs = q.b, presentations = q.c, welcomes = q.d)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
 
     override fun send(target: Target, source: MediaSource, loop: Boolean) {
         hub.send(Message.SendContent(target, source, synced = true, loop = loop))
@@ -199,6 +205,11 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
 
     override fun setVolume(target: Target, change: com.dakotaridge.evs.protocol.VolumeChange) { hub.send(Message.SetVolume(target, change)) }
     override fun openApp(target: Target, app: String?) { hub.send(Message.OpenApp(target, app)) }
+    override fun saveWelcome(welcome: com.dakotaridge.evs.protocol.Welcome) { hub.send(Message.SaveWelcome(welcome)) }
+    override fun deleteWelcome(id: String) { hub.send(Message.DeleteWelcome(id)) }
+    override fun showSlide(target: Target, deckId: String, page: Int) {
+        hub.send(Message.SendContent(target, MediaSource.Slide(deckId, page), synced = false))
+    }
 
     override fun assign(tvId: String, name: String, zone: String?) { hub.send(Message.AssignTv(tvId, name, zone)) }
 
@@ -275,3 +286,5 @@ internal fun decodeSmall(bytes: ByteArray, maxWidth: Int): android.graphics.Bitm
     return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
         android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
 }
+
+private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)

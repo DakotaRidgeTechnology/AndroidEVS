@@ -75,7 +75,7 @@
   <h1>EVS admin</h1>
   <nav>
     <button data-tab="screens" class="on">Screens</button>
-    <button data-tab="videos">Videos</button>
+    <button data-tab="videos">Videos &amp; presentations</button>
     <button data-tab="programs">Playlists &amp; scenes</button>
     <button data-tab="zones">Zones &amp; guests</button>
     <button data-tab="look">Logo &amp; colours</button>
@@ -141,6 +141,21 @@
     <table style="margin-top:.6rem">
       <thead><tr><th>Name</th><th>Size</th><th>Showing on</th><th>Guests</th><th title="The video's name, and a QR code to a web page, in the corner of the screen">On screen</th><th>Play on</th><th></th></tr></thead>
       <tbody id="libRows"></tbody>
+    </table>
+  </div>
+  <h2>Presentations</h2>
+  <div class="card">
+    <p class="dim" style="margin-top:0">For client meetings: drawings, renderings, material boards. Upload a PDF (each page
+    becomes a slide; a large set takes a minute), or pick several images at once to make one presentation from them, in
+    name order. Show one from here or from the tablet (Library), then page through it on the tablet. Up to 300 pages.</p>
+    <div class="row">
+      <label style="display:inline-block"><input type="file" id="deckFile" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" multiple class="hidden"><button id="deckPick">Upload a PDF or images…</button></label>
+    </div>
+    <progress id="deckProg" max="100" value="0" class="hidden" style="width:100%;margin-top:.6rem"></progress>
+    <div id="deckMsg" class="msg"></div>
+    <table style="margin-top:.6rem">
+      <thead><tr><th>Name</th><th>Pages</th><th>Size</th><th>Showing on</th><th>Show on</th><th></th></tr></thead>
+      <tbody id="deckRows"></tbody>
     </table>
   </div>
 </section>
@@ -404,7 +419,7 @@
     b.onclick = function () {
       Array.prototype.forEach.call(document.querySelectorAll("nav button"), function (x) { x.classList.toggle("on", x === b); });
       Array.prototype.forEach.call(document.querySelectorAll("[data-page]"), function (p) { p.classList.toggle("hidden", p.dataset.page !== b.dataset.tab); });
-      if (b.dataset.tab === "videos") drawLibrary();
+      if (b.dataset.tab === "videos") { drawLibrary(); drawDecks(); }
       if (b.dataset.tab === "programs") drawPrograms();
       if (b.dataset.tab === "hub") drawAlerts();
       if (b.dataset.tab === "apps") $("appCheck").click();
@@ -418,7 +433,7 @@
     return api("GET", "state").then(function (s) {
       S = s;
       if (!editing) { drawTvs(); drawZones(); }
-      drawHdmi(); drawLibrary(); drawVolWhere();
+      drawHdmi(); drawLibrary(); drawDecks(); drawVolWhere();
       drawGuests(); drawLook(); drawApps(s.apps); drawHub();
     }).catch(function () {});
   }
@@ -510,6 +525,88 @@
       });
     }).catch(function () {});
   }
+  // ---- presentations ----
+  var deckEditing = false, deckUploading = false;
+  function drawDecks() {
+    api("GET", "decks").then(function (list) {
+      if (deckEditing || !Array.isArray(list)) return;
+      var body = $("deckRows"); body.textContent = "";
+      if (!list.length) { body.appendChild(h("tr", {}, [h("td", { colspan: 6, class: "dim", text: "No presentations yet." })])); return; }
+      list.forEach(function (d) {
+        var name = h("input", { value: d.name, style: "width:100%" });
+        name.onfocus = function () { deckEditing = true; };
+        name.onchange = function () { deckEditing = false; api("POST", "decks/rename", { id: d.id, name: name.value }).then(function (r) { done("Renamed")(r); drawDecks(); }); };
+        name.onblur = function () { deckEditing = false; };
+        var where = h("select", { style: "max-width:9rem" }, [h("option", { value: "", text: "All screens" })]
+          .concat(S.zones.map(function (z) { return h("option", { value: "zone:" + z.id, text: z.name + " (all)" }); }))
+          .concat(S.tvs.filter(function (t) { return t.online; }).map(function (t) { return h("option", { value: "tv:" + t.id, text: t.name }); })));
+        where.onfocus = function () { deckEditing = true; }; where.onblur = function () { deckEditing = false; };
+        function show() {
+          deckEditing = false;
+          var b = { id: d.id, page: 1 }, w = where.value;
+          if (w.indexOf("zone:") === 0) b.zone = w.slice(5); else if (w.indexOf("tv:") === 0) b.tv = w.slice(3);
+          api("POST", "decks/show", b).then(function (r) { done("Showing " + d.name + ": page through it on the tablet")(r); drawDecks(); });
+        }
+        function act(path, by, text) { return function () { api("POST", "decks/" + path, { id: d.id, by: by }).then(function (r) { done(text)(r); drawDecks(); }); }; }
+        body.appendChild(h("tr", {}, [
+          h("td", {}, [name, h("div", { class: "dim", style: "font-size:.8rem", text: d.kind === "pdf" ? "from a PDF" : "images" })]),
+          h("td", { class: "dim", text: String(d.pages) }),
+          h("td", { class: "dim", style: "white-space:nowrap", text: size(d.bytes) }),
+          h("td", { class: "dim", text: d.showingOn.length ? d.showingOn.join(", ") : "–" }),
+          h("td", {}, [h("div", { class: "inline" }, [where, h("button", { class: "small", text: "Show", onclick: show })])]),
+          h("td", {}, [h("div", { class: "inline" }, [
+            h("button", { class: "sec small", text: "↑", title: "Move up", onclick: act("move", -1) }),
+            h("button", { class: "sec small", text: "↓", title: "Move down", onclick: act("move", 1) }),
+            h("button", { class: "bad small", text: "Delete", onclick: function () {
+              if (confirm("Delete " + d.name + "? Screens showing it go back to standby.")) act("delete", 0, "Deleted")();
+            } }),
+          ])]),
+        ]));
+      });
+    }).catch(function () {});
+  }
+  $("deckPick").onclick = function () { $("deckFile").click(); };
+  // Each PDF is a presentation; images picked together make one, in name order.
+  $("deckFile").onchange = function () {
+    var files = Array.prototype.slice.call(this.files); this.value = "";
+    if (!files.length || deckUploading) return;
+    var isPdf = function (f) { return f.type === "application/pdf" || /\.pdf$/i.test(f.name); };
+    var pdfs = files.filter(isPdf);
+    var images = files.filter(function (f) { return !isPdf(f); }).sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
+    var jobs = pdfs.map(function (f) { return { f: f }; }).concat(images.map(function (f, i) { return { f: f, image: true, first: i === 0 }; }));
+    deckUploading = true;
+    var prog = $("deckProg"), i = 0, failed = [], deckId = null;
+    (function next() {
+      if (i >= jobs.length) {
+        deckUploading = false; prog.classList.add("hidden");
+        if (failed.length) msg("deckMsg", failed.join(" · "), "err");
+        else msg("deckMsg", (pdfs.length ? pdfs.length + " PDF" + (pdfs.length > 1 ? "s" : "") : "") + (pdfs.length && images.length ? " and " : "") +
+          (images.length ? images.length + " image" + (images.length > 1 ? "s" : "") : "") + " added", "ok");
+        drawDecks(); return;
+      }
+      var j = jobs[i++], f = j.f, x = new XMLHttpRequest();
+      msg("deckMsg", "Uploading " + f.name + (jobs.length > 1 ? " (" + i + " of " + jobs.length + ")" : "") + "…");
+      prog.value = 0; prog.classList.remove("hidden");
+      x.open("PUT", "/admin/api/decks" + (j.image && deckId ? "?to=" + encodeURIComponent(deckId) : ""));
+      x.setRequestHeader("Content-Type", f.type || (isPdf(f) ? "application/pdf" : "image/jpeg"));
+      x.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
+      x.upload.onprogress = function (e) {
+        if (!e.lengthComputable) return;
+        prog.value = 100 * e.loaded / e.total;
+        if (e.loaded === e.total && isPdf(f)) msg("deckMsg", "Turning " + f.name + " into slides…");
+      };
+      x.onload = function () {
+        var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
+        if (x.status === 401) { deckUploading = false; showSignin(); return; }
+        if (r.ok === false || x.status >= 300) failed.push(f.name + ": " + (r.message || "upload failed"));
+        else if (j.image && !deckId) deckId = r.id;
+        next();
+      };
+      x.onerror = function () { failed.push(f.name + ": the upload broke off"); next(); };
+      x.send(f);
+    })();
+  };
+
   function dur(ms) { var s = Math.round(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
   $("libPick").onclick = function () { $("libFile").click(); };
 

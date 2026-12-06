@@ -55,6 +55,8 @@ fun Application.hubModule(
     hdmi: HdmiInputs? = null,
     library: VideoLibrary = VideoLibrary(File(mediaDir, "library")),
     programs: Programs = Programs(null, fleet, library),
+    decks: Presentations = Presentations(File(mediaDir, "decks")),
+    welcomes: Welcomes = Welcomes(null, fleet),
 ) {
     admin?.let { fleet.theme = loadTheme(it.settingsFile) }
     fleet.standby = standby.current
@@ -62,6 +64,18 @@ fun Application.hubModule(
     // video or playlist that changed get it again.
     library.onChange = { programs.announce(); programs.refreshPlaying() }
     programs.announce()
+    // Presentations: the tablets' list follows the uploads; slides are looked up by the fleet.
+    fleet.decks = decks
+    decks.onChange = { fleet.presentations = it }
+    fleet.presentations = decks.infos()
+    // Welcomes go up and come down on time.
+    welcomes.announce()
+    launch {
+        while (true) {
+            runCatching { welcomes.tick() }
+            delay(5_000)
+        }
+    }
     guestPort?.let { guestPortGuard(it) }
     // The screens show the guest page and code only when guests can reach the page.
     val shownHost = publicHost?.takeIf { guestPort != null }
@@ -251,12 +265,12 @@ fun Application.hubModule(
             call.respondText("guests ${if (on) "on" else "off"}")
         }
         guestRoutes(fleet, guests, mediaDir, relay, hdmi, library)
-        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay, hdmi, library, programs) }
-        webSocket("/ws") { handleSession(fleet, programs) }
+        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay, hdmi, library, programs, decks) }
+        webSocket("/ws") { handleSession(fleet, programs, welcomes) }
     }
 }
 
-private suspend fun DefaultWebSocketServerSession.handleSession(fleet: Fleet, programs: Programs) {
+private suspend fun DefaultWebSocketServerSession.handleSession(fleet: Fleet, programs: Programs, welcomes: Welcomes) {
     // Outgoing messages go through a channel so Fleet never blocks on a slow socket.
     val out = Channel<Message>(capacity = 256)
     val peer = Peer { out.trySend(it) }
@@ -291,6 +305,9 @@ private suspend fun DefaultWebSocketServerSession.handleSession(fleet: Fleet, pr
                 isController && msg is Message.RecallScene -> programs.recall(msg.id)?.let { peer.send(Message.Error(it)) }
                 isController && msg is Message.SaveScene ->
                     runCatching { programs.saveCurrent(msg.name, msg.id) }.onFailure { peer.send(Message.Error(it.message ?: "Couldn't save the scene")) }
+                isController && msg is Message.SaveWelcome ->
+                    runCatching { welcomes.save(msg.welcome) }.onFailure { peer.send(Message.Error(it.message ?: "Couldn't save the welcome")) }
+                isController && msg is Message.DeleteWelcome -> welcomes.delete(msg.id)
                 isController -> fleet.handleControl(msg)?.let { peer.send(Message.Error(it)) }
                 else -> peer.send(Message.Error("Say tv_connect or controller_connect first"))
             }

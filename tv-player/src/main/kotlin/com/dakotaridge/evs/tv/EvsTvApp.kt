@@ -42,6 +42,8 @@ class EvsTvApp : Application() {
     @Volatile private var appsSaid: List<String>? = null
     /** Set by the tablet's "Identify": this TV's name, shown big for a few seconds. */
     val identity = MutableStateFlow<Message.ShowIdentity?>(null)
+    /** A welcome over everything ("Welcome, the Johnson family"), from the tablet; null: none. */
+    val welcome = MutableStateFlow<Message.ShowWelcome?>(null)
     /** Name and zone given at provisioning (`--name`, `--zone`); offered to the hub. */
     private val setup by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
 
@@ -143,6 +145,12 @@ class EvsTvApp : Application() {
         }
         scope.launch {
             hub.incoming.filterIsInstance<Message.Power>().collect { power.set(it.on) }
+        }
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.ShowWelcome>().collect { w ->
+                welcome.value = w.takeIf { it.text != null }
+                engine.setCovered(welcome.value != null)
+            }
         }
         // Netflix and the like (from the tablet), and back to the player.
         scope.launch {

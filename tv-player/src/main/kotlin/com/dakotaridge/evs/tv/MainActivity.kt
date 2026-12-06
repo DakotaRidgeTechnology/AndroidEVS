@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -124,7 +125,52 @@ private fun TvScreen(app: EvsTvApp) {
             is Screen.Image -> RemoteImage(s.url)
             Screen.Idle -> StandbyScreen(app, connected)
         }
+        WelcomeOverlay(app)
         IdentityOverlay(app)
+    }
+}
+
+/**
+ * A welcome from the tablet, over whatever the screen shows: the company's colours, its logo
+ * (when the standby screen is a logo), and the words, big enough to read from the door.
+ */
+@Composable
+private fun WelcomeOverlay(app: EvsTvApp) {
+    val w by app.welcome.collectAsStateWithLifecycle()
+    val msg = w ?: return
+    val theme by app.theme.collectAsStateWithLifecycle()
+    val standby by app.standby.collectAsStateWithLifecycle()
+    val logo = standby?.takeIf { it.info?.kind == StandbyInfo.Kind.IMAGE }?.file
+    val bitmap by produceState<ImageBitmap?>(null, logo) {
+        value = logo?.let { f -> withContext(Dispatchers.IO) { decodeForScreen(f, 960, 540)?.asImageBitmap() } }
+    }
+    WelcomeCard(msg.text.orEmpty(), msg.subtitle, parseColor(theme.background, Color.Black), parseColor(theme.accent, Color(0xFF2563EB)), bitmap)
+}
+
+/** The welcome itself: the company's colours, its logo (not a full-screen slide), the words. */
+@Composable
+internal fun WelcomeCard(text: String, subtitle: String?, background: Color, accent: Color, logo: ImageBitmap?) {
+    Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth(0.86f),
+        ) {
+            logo?.takeIf { !isFullScreenSlide(it.width, it.height) }?.let {
+                Image(it, contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth(0.32f).fillMaxHeight(0.22f).padding(bottom = 40.dp))
+            }
+            // Big from across the room; smaller as it gets longer, so it stays in two or three lines.
+            val size = when { text.length <= 34 -> 76; text.length <= 64 -> 60; else -> 46 }
+            androidx.compose.material3.Text(
+                text, color = Color.White, fontSize = size.sp, lineHeight = (size * 1.16f).sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Box(Modifier.padding(vertical = 28.dp).fillMaxWidth(0.12f).height(6.dp).background(accent))
+            subtitle?.let {
+                androidx.compose.material3.Text(it, color = Color(0xFFCBD5E1), fontSize = 36.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
     }
 }
 

@@ -106,7 +106,8 @@ fun main() {
         val library = VideoLibrary(File(mediaDir, "library"))
         hubModule(fleet, mediaDir, standby, guestPort = if (keyStore != null) httpsPort else null, publicHost = publicHost,
             relay = relay, airplay = airplay, admin = admin, hdmi = hdmi,
-            library = library, programs = Programs(File(dataDir, "programs.json"), fleet, library))
+            library = library, programs = Programs(File(dataDir, "programs.json"), fleet, library),
+            decks = Presentations(File(mediaDir, "decks")), welcomes = Welcomes(File(dataDir, "welcomes.json"), fleet))
     }.start(wait = true)
 }
 

@@ -267,6 +267,22 @@ screen. A TV's long-press menu has the same. (The boxes can't switch a TV to one
 TV's own HDMI ports: a source plugged into the TV directly is chosen with the TV's remote.
 Plug it into a capture card on the hub instead to show it on any screen.)
 
+**Welcome messages:** *Welcome* at the top of the tablet puts "Welcome, the Johnson family"
+(and a smaller line, e.g. the meeting) over everything on the chosen screens: the front desk
+by default, a zone, the TVs tapped, or all. Now, or at a time typed as people say it ("2pm",
+"9:30"), for 30 minutes up to 8 hours. It shows on the standby colours with the standby logo
+(when the standby screen is a logo), and the screen's sound is off underneath while it's up.
+Welcomes still to come are listed with *Cancel*; those up now with *Take down*. They're kept
+on the hub, so a restart doesn't lose one booked for later.
+
+**Presentations:** for client meetings, upload a PDF (drawings, renderings, material boards)
+on the admin page's *Videos & presentations* tab: each page becomes a slide, drawn once on
+the hub to fit the screens. Or pick several images at once to make one presentation, in name
+order. On the tablet, *Library* lists them; pick one and show it like a video. To page
+through it, tap the screen (‹ Page 7 / 24 Page ›), use the ‹ › arrows on its tile, or the
+tile's long-press menu. Several screens showing the same presentation page together when
+they're all selected. Presentations, like videos, are only in the `--media` backups.
+
 **Streaming apps (Netflix, Prime Video, YouTube TV):** these play only in their own apps
 (their copy protection keeps them off the hub and out of HDMI capture cards), so a box can
 open them itself. Select screens on the tablet, then *Open app ▾*; the tile then says which
@@ -277,6 +293,18 @@ and the Play Store back on, and opens YouTube TV in the Play Store to install wi
 remote). Boxes set up without `--streaming`, the default, keep them off and the tablet offers
 nothing there. Sign in to each app once with the remote. Check that each service's terms
 allow showing it in your office.
+
+**Locking down the tablet** (on the wall, or where clients can reach it). Under *Hub…*:
+* **Keep the screen on while charging**, for a tablet on a wall mount with power.
+* **Home screen…** opens Android's choice of home app: pick *EVS Control*. It then opens
+  at power-on and Home always comes back to it. Android's settings stay reachable from the
+  notification shade (swipe down, gear), or *Android settings* here.
+* **Lock to EVS Control** pins the app (Android's *app pinning*; turn it on first in
+  Settings → Security, *App pinning*, with "Ask for PIN before unpinning"). Nobody can leave
+  the app until it's unpinned: hold Back and Overview together (on gesture navigation,
+  swipe up and hold), then enter the tablet's PIN.
+* Optional: a separate Google account (or none) on the tablet, and Play Store auto-updates
+  off, so nothing else appears on it.
 
 **Admin on the tablet:** *Admin* at the top of the tablet's screen opens the hub's admin
 page inside the app: the same page, behind the same password. *Close* (or Back from the

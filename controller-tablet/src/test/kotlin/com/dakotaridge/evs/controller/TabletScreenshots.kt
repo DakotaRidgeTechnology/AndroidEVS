@@ -184,4 +184,34 @@ class TabletScreenshots {
         },
         thumbnails = studio.fleet.mapIndexed { i, tv -> tv.tvId to frame(logo = tv.playback.source == null, hue = 30 + i * 45) }.toMap(),
     ), selected = setOf("conf", "front"))
+
+    // ---- presentations and welcomes ----
+    private val decks = listOf(
+        com.dakotaridge.evs.protocol.Presentation("d1", "Lakeview residence: design development", 24),
+        com.dakotaridge.evs.protocol.Presentation("d2", "Kitchen renderings", 6),
+    )
+    private val meeting = studio.copy(
+        presentations = decks,
+        fleet = studio.fleet.map { tv ->
+            if (tv.tvId == "conf") tv.copy(playback = PlaybackState(MediaSource.Slide("d1", 7, 24, "decks/d1/page-7.jpg", decks[0].name)))
+            else tv
+        },
+        welcomes = listOf(com.dakotaridge.evs.protocol.Welcome("w1", "Welcome, the Johnson family", "Design review", Target.InZone(Zones.FRONT_DESK),
+            startAtMs = 0, endAtMs = Long.MAX_VALUE / 2)),
+    )
+
+    private fun screen(name: String, state: ControlUiState, selected: Set<String> = emptySet(), videos: Boolean = false, welcome: Boolean = false) {
+        compose.setContent {
+            EvsTheme {
+                ControlScreen(state, noActions, mutableStateOf(""), initialSelected = selected, videosOpen = mutableStateOf(videos),
+                    welcomeOpen = mutableStateOf(welcome))
+            }
+        }
+        compose.waitForIdle()
+        captureScreenRoboImage("${System.getProperty("evs.screenshotDir")}/$name.png")
+    }
+
+    @Test fun libraryWithPresentations() = screen("tablet-18-presentations", meeting, videos = true)
+    @Test fun pagingAPresentation() = screen("tablet-19-paging", meeting, selected = setOf("conf"))
+    @Test fun welcomeDialog() = screen("tablet-20-welcome", meeting, welcome = true)
 }

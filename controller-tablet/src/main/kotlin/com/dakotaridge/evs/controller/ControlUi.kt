@@ -41,6 +41,10 @@ data class ControlUiState(
     val thumbnails: Map<String, ImageBitmap> = emptyMap(),
     /** The hub's HDMI inputs (capture cards), for the input picker. */
     val inputs: List<com.dakotaridge.evs.protocol.InputInfo> = emptyList(),
+    /** Presentations uploaded on the hub's admin page, in order. */
+    val presentations: List<com.dakotaridge.evs.protocol.Presentation> = emptyList(),
+    /** Welcomes on now or coming up. */
+    val welcomes: List<com.dakotaridge.evs.protocol.Welcome> = emptyList(),
 ) {
     fun zoneName(id: String?): String = zones.firstOrNull { it.id == id }?.name ?: "Unassigned"
 
@@ -88,4 +92,10 @@ interface ControlActions {
     fun setVolume(target: Target, change: VolumeChange) {}
     /** Open a streaming app ([com.dakotaridge.evs.protocol.StreamingApps]) on TVs; null: back to EVS. */
     fun openApp(target: Target, app: String?) {}
+    /** Put up a welcome (now or later), or change one. */
+    fun saveWelcome(welcome: com.dakotaridge.evs.protocol.Welcome) {}
+    /** Take a welcome down, or cancel one before it starts. */
+    fun deleteWelcome(id: String) {}
+    /** Show page [page] of a presentation on TVs (straight away, no sync wait). */
+    fun showSlide(target: Target, deckId: String, page: Int) {}
 }

@@ -39,7 +39,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); showSystemBars() }
+    override fun onResume() { super.onResume(); showSystemBars(); TabletLock.apply(this) }
+
+    private var powerWatcher: android.content.BroadcastReceiver? = null
+    override fun onStart() { super.onStart(); powerWatcher = TabletLock.powerWatcher(this) }
+    override fun onStop() { super.onStop(); powerWatcher?.let { runCatching { unregisterReceiver(it) } }; powerWatcher = null }
 
     /** Some tablets hide the navigation bar for "full screen" apps: this app isn't one. */
     private fun showSystemBars() {

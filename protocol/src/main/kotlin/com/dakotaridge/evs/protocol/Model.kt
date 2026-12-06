@@ -105,7 +105,39 @@ sealed interface MediaSource {
     /** A web page shown full screen. */
     @Serializable @SerialName("web_page")
     data class WebPage(val url: String, override val title: String = url) : MediaSource
+
+    /**
+     * Page [page] (from 1) of a [Presentation], shown full screen. The tablet sends the
+     * presentation and page; the hub fills in [path] (under /media), [pages] and [title].
+     */
+    @Serializable @SerialName("slide")
+    data class Slide(
+        val deckId: String,
+        val page: Int = 1,
+        val pages: Int = 0,
+        val path: String = "",
+        override val title: String = "",
+    ) : MediaSource
 }
+
+/** A presentation uploaded on the admin page (a PDF, or images): pages shown one at a time. */
+@Serializable
+data class Presentation(val id: String, val name: String, val pages: Int)
+
+/**
+ * A welcome on screens ("Welcome, the Johnson family"): over everything on [target] from
+ * [startAtMs] (null: now) until [endAtMs] (wall-clock times, ms since 1970).
+ */
+@Serializable
+data class Welcome(
+    val id: String = "",
+    val text: String,
+    /** A smaller line under it, e.g. "Your 2:00 design review". */
+    val subtitle: String? = null,
+    val target: Target,
+    val startAtMs: Long? = null,
+    val endAtMs: Long,
+)
 
 /** A video in a [MediaSource.Playlist]: a hub file and its length (0: not known). */
 @Serializable

@@ -95,7 +95,7 @@ internal fun TvStatus.tileStatus(): TileStatus = when {
     !playback.displayOn -> TileStatus.DISPLAY_OFF
     openedApp() != null -> TileStatus.IN_APP
     playback.externalActivity != null -> TileStatus.CASTING
-    playback.source is MediaSource.WebPage || playback.source is MediaSource.HubImage -> TileStatus.SHOWING
+    playback.source is MediaSource.WebPage || playback.source is MediaSource.HubImage || playback.source is MediaSource.Slide -> TileStatus.SHOWING
     playback.source != null -> TileStatus.PLAYING
     else -> TileStatus.STANDBY
 }
@@ -122,6 +122,8 @@ fun ControlScreen(
     scenesOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     soundOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     adminOpen: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
+    welcomeOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
+    initialDeck: String? = null,
 ) {
     // The hub's admin page, full screen, behind its password.
     if (adminOpen.value) { AdminScreen(HubLocator.httpBase(state.hubUrl)) { adminOpen.value = false }; return }
@@ -139,8 +141,11 @@ fun ControlScreen(
     // Or a playlist, as it is now.
     var pickedList by remember { mutableStateOf<String?>(null) }
     val playlist = pickedList?.let { id -> state.playlists.firstOrNull { it.id == id } }?.let { playlistSource(state, it) }
-    val chosen = video?.let { "Video" to it.title } ?: playlist?.let { "Playlist" to it.title }
-    val send = Sender(video?.source ?: playlist ?: parsed, loop, actions)
+    // Or a presentation, from its first page.
+    var pickedDeck by remember { mutableStateOf(initialDeck) }
+    val deck = pickedDeck?.let { id -> state.presentations.firstOrNull { it.id == id } }
+    val chosen = video?.let { "Video" to it.title } ?: playlist?.let { "Playlist" to it.title } ?: deck?.let { "Presentation" to it.name }
+    val send = Sender(video?.source ?: playlist ?: deck?.let { MediaSource.Slide(it.id, 1) } ?: parsed, loop, actions)
     // Back: first clears the selected screens, or leaves Edit layout; only then leaves the app.
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty() || editing.value) {
         if (selected.isNotEmpty()) selected = emptySet() else editing.value = false
@@ -148,11 +153,12 @@ fun ControlScreen(
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 20.dp).fillMaxSize()) {
-            Header(state, actions, editing, schedulesOpen, standbyOpen, compact, scenesOpen, soundOpen, adminOpen) { selected = emptySet() }
+            Header(state, actions, editing, schedulesOpen, standbyOpen, compact, scenesOpen, soundOpen, adminOpen, welcomeOpen) { selected = emptySet() }
             if (editing.value) {
                 EditBar(state, actions)
             } else {
-                SendBar(input, parsed, chosen, { picked = null; pickedList = null }, state.videos.size, { videosOpen.value = true },
+                SendBar(input, parsed, chosen, { picked = null; pickedList = null; pickedDeck = null }, state.videos.size + state.presentations.size,
+                    state.presentations.isNotEmpty(), { videosOpen.value = true },
                     loop, { loop = it }, selected, send, actions) { selected = emptySet() }
                 if (selected.isNotEmpty()) QuickBar(state, fleet.filter { it.tvId in selected }, actions)
             }
@@ -223,8 +229,10 @@ fun ControlScreen(
     }
     if (schedulesOpen.value) SchedulesDialog(state, actions) { schedulesOpen.value = false }
     if (standbyOpen.value) StandbyDialog(state, actions) { standbyOpen.value = false }
-    if (videosOpen.value) VideosDialog(state, { picked = it; pickedList = null; videosOpen.value = false },
-        { pickedList = it.id; picked = null; videosOpen.value = false }) { videosOpen.value = false }
+    if (videosOpen.value) VideosDialog(state, { picked = it; pickedList = null; pickedDeck = null; videosOpen.value = false },
+        { pickedList = it.id; picked = null; pickedDeck = null; videosOpen.value = false },
+        { pickedDeck = it.id; picked = null; pickedList = null; videosOpen.value = false }) { videosOpen.value = false }
+    if (welcomeOpen.value) WelcomeDialog(state, actions, selected, onClose = { welcomeOpen.value = false })
     if (scenesOpen.value) ScenesDialog(state, actions) { scenesOpen.value = false }
     if (soundOpen.value) SoundDialog(state, actions) { soundOpen.value = false }
     editTv?.let { id -> fleet.firstOrNull { it.tvId == id } }?.let { tv -> TvEditDialog(tv, state, actions) { editTv = null } }
@@ -240,7 +248,8 @@ private class Sender(val source: MediaSource?, val loop: Boolean, val actions: C
 private fun Header(
     state: ControlUiState, actions: ControlActions, editing: MutableState<Boolean>,
     schedulesOpen: MutableState<Boolean>, standbyOpen: MutableState<Boolean>, compact: MutableState<Boolean>,
-    scenesOpen: MutableState<Boolean>, soundOpen: MutableState<Boolean>, adminOpen: MutableState<Boolean>, clearSelection: () -> Unit,
+    scenesOpen: MutableState<Boolean>, soundOpen: MutableState<Boolean>, adminOpen: MutableState<Boolean>,
+    welcomeOpen: MutableState<Boolean>, clearSelection: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (editing.value) "Edit layout" else "EVS Control", style = MaterialTheme.typography.headlineSmall)
@@ -251,9 +260,10 @@ private fun Header(
             Button(onClick = { editing.value = false }) { Text("Done") }
         } else {
             FilledTonalButton(onClick = { scenesOpen.value = true }) { Text("Scenes") }
+            TextButton(onClick = { welcomeOpen.value = true }) { Text(if (state.welcomes.isEmpty()) "Welcome" else "Welcome (${state.welcomes.size})") }
             TextButton(onClick = { soundOpen.value = true }) { Text("Sound") }
-            TextButton(onClick = { compact.value = !compact.value }) { Text(if (compact.value) "Large view" else "Compact view") }
-            TextButton(onClick = { standbyOpen.value = true }) { Text("Standby screen") }
+            TextButton(onClick = { compact.value = !compact.value }) { Text(if (compact.value) "Large" else "Compact") }
+            TextButton(onClick = { standbyOpen.value = true }) { Text("Standby") }
             TextButton(onClick = { schedulesOpen.value = true }) { Text("Schedule") }
             TextButton(onClick = { editing.value = true; clearSelection() }) { Text("Edit layout") }
             TextButton(onClick = { adminOpen.value = true }) { Text("Admin") }
@@ -283,12 +293,12 @@ private fun HubPill(state: ControlUiState) {
 @Composable
 private fun SendBar(
     input: MutableState<String>, parsed: MediaSource?, video: Pair<String, String>?, clearVideo: () -> Unit,
-    videoCount: Int, openVideos: () -> Unit, loop: Boolean, setLoop: (Boolean) -> Unit,
+    videoCount: Int, hasSlides: Boolean, openVideos: () -> Unit, loop: Boolean, setLoop: (Boolean) -> Unit,
     selected: Set<String>, send: Sender, actions: ControlActions, clearSelection: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (videoCount > 0) OutlinedButton(onClick = openVideos, modifier = Modifier.height(56.dp), shape = RoundedCornerShape(12.dp)) {
-            Text("Videos ($videoCount)", style = MaterialTheme.typography.bodyLarge)
+            Text(if (hasSlides) "Library ($videoCount)" else "Videos ($videoCount)", style = MaterialTheme.typography.bodyLarge)
         }
         if (video != null) OutlinedTextField(
             value = video.second,
@@ -420,6 +430,13 @@ private fun TvTile(
                 Screen(tv, status, state, compact)
                 Pill(status.label, status.color, Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 10.dp), small = compact)
                 if (isSelected) CheckBadge(Modifier.align(Alignment.TopEnd).padding(10.dp))
+                else if (welcomeUp(state, tv)) Pill("Welcome", EvsColors.casting, Modifier.align(Alignment.TopEnd).padding(if (compact) 6.dp else 10.dp), small = compact)
+                // A presentation: page back and forward right here.
+                val slide = tv.playback.source as? MediaSource.Slide
+                if (slide != null && !editing && tv.online && status == TileStatus.SHOWING) {
+                    Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { ArrowButton("‹", slide.page > 1) { actions.showSlide(Target.Tv(tv.tvId), slide.deckId, slide.page - 1) } }
+                    Box(Modifier.align(Alignment.CenterEnd).padding(6.dp)) { ArrowButton("›", slide.page < slide.pages) { actions.showSlide(Target.Tv(tv.tvId), slide.deckId, slide.page + 1) } }
+                }
                 if (editing) {
                     // Reorder in place; tap the tile for name, zone, identify and remove.
                     Box(Modifier.align(Alignment.CenterStart).padding(6.dp)) { ArrowButton("←", canMoveLeft) { onMove(-1) } }
@@ -454,6 +471,17 @@ private fun TvTile(
             for (i in state.inputs) DropdownMenuItem(text = { Text("Show ${i.name}") }, onClick = {
                 actions.send(Target.Tv(tv.tvId), i.source, loop = false); menu = false
             })
+            (tv.playback.source as? MediaSource.Slide)?.let { sl ->
+                if (sl.page < sl.pages) DropdownMenuItem(text = { Text("Next page (${sl.page + 1} of ${sl.pages})") }, onClick = {
+                    actions.showSlide(Target.Tv(tv.tvId), sl.deckId, sl.page + 1); menu = false
+                })
+                if (sl.page > 1) DropdownMenuItem(text = { Text("Previous page") }, onClick = {
+                    actions.showSlide(Target.Tv(tv.tvId), sl.deckId, sl.page - 1); menu = false
+                })
+                if (sl.page > 1) DropdownMenuItem(text = { Text("First page") }, onClick = {
+                    actions.showSlide(Target.Tv(tv.tvId), sl.deckId, 1); menu = false
+                })
+            }
             if (tv.playback.externalActivity != null) DropdownMenuItem(text = { Text("Back to EVS") }, onClick = {
                 actions.openApp(Target.Tv(tv.tvId), null); menu = false
             })
@@ -609,6 +637,7 @@ internal fun kindLabel(source: MediaSource): String = when (source) {
     is MediaSource.HubImage -> "Photo"
     is MediaSource.LiveStream -> "Live"
     is MediaSource.Playlist -> "Playlist"
+    is MediaSource.Slide -> "Presentation \u00B7 page ${source.page} of ${source.pages}"
 }
 
 /** A title that fits a tile: file names without folders, pages without the scheme. */
@@ -620,6 +649,7 @@ internal fun shortTitle(source: MediaSource): String = when (source) {
     is MediaSource.HubImage -> source.title.substringAfterLast('/')
     is MediaSource.LiveStream -> source.title
     is MediaSource.Playlist -> source.title
+    is MediaSource.Slide -> source.title
 }
 
 internal fun formatSize(bytes: Long): String = when {
@@ -676,16 +706,40 @@ private fun StandbyDialog(state: ControlUiState, actions: ControlActions, onClos
  * "Show here" or on the TVs tapped, like a pasted link; each row says where it's on now.
  */
 @Composable
-private fun VideosDialog(state: ControlUiState, onPick: (LibraryVideo) -> Unit, onPickList: (com.dakotaridge.evs.protocol.PlaylistInfo) -> Unit, onClose: () -> Unit) {
+private fun VideosDialog(
+    state: ControlUiState, onPick: (LibraryVideo) -> Unit, onPickList: (com.dakotaridge.evs.protocol.PlaylistInfo) -> Unit,
+    onPickDeck: (com.dakotaridge.evs.protocol.Presentation) -> Unit, onClose: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.width(640.dp),
-        title = { Text("Videos on the hub") },
+        title = { Text(if (state.presentations.isEmpty()) "Videos on the hub" else "Videos and presentations on the hub") },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pick one, then tap \"Show here\" on a zone, or tap TVs and \"Show on selected\". Add videos on the hub's admin page.",
+                Text("Pick one, then tap \"Show here\" on a zone, or tap TVs and \"Show on selected\". Add videos and presentations on the hub's admin page.",
                     style = MaterialTheme.typography.bodyLarge, color = EvsColors.muted)
+                // Presentations: drawings and renderings for a meeting, paged from the tablet.
+                for (d in state.presentations) {
+                    val on = state.fleet.filter { it.online && (it.playback.source as? MediaSource.Slide)?.deckId == d.id }
+                    Card(
+                        onClick = { onPickDeck(d) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    ) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Pill("Presentation", EvsColors.casting)
+                                Spacer(Modifier.width(10.dp))
+                                Text(d.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text(if (d.pages == 1) "1 page" else "${d.pages} pages", style = MaterialTheme.typography.bodyMedium, color = EvsColors.muted)
+                            }
+                            if (on.isNotEmpty()) Text("▶ On " + on.joinToString(", ") { "${it.name} (page ${(it.playback.source as MediaSource.Slide).page})" },
+                                style = MaterialTheme.typography.bodyMedium, color = EvsColors.playing, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
                 // Playlists first: a set of walkthroughs one after another.
                 for (p in state.playlists) {
                     val src = playlistSource(state, p) ?: continue
@@ -759,6 +813,22 @@ private fun HubAddressButton(state: ControlUiState, actions: ControlActions) {
                     Text("EVS Control build ${state.appBuild}", modifier = Modifier.weight(1f), color = EvsColors.muted)
                     OutlinedButton(onClick = { actions.checkForAppUpdate() }) { Text("Check for updates") }
                 }
+                // A tablet on the wall: kept on EVS Control (README: "Locking down the tablet").
+                HorizontalDivider(Modifier.padding(vertical = 16.dp))
+                val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                Text("This tablet", style = MaterialTheme.typography.titleSmall)
+                var keepOn by remember { mutableStateOf(activity?.let { TabletLock.keepOnWhileCharging(it) } ?: false) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Keep the screen on while charging", modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(keepOn, { on -> keepOn = on; activity?.let { TabletLock.setKeepOnWhileCharging(it, on) } })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    OutlinedButton(onClick = { activity?.let { TabletLock.pin(it) }; open = false }) { Text("Lock to EVS Control") }
+                    OutlinedButton(onClick = { activity?.let { TabletLock.openHomeSettings(it) } }) { Text("Home screen…") }
+                    OutlinedButton(onClick = { activity?.let { TabletLock.openAndroidSettings(it) } }) { Text("Android settings") }
+                }
+                Text("Locked: hold Back and Overview together to unlock.", style = MaterialTheme.typography.bodySmall, color = EvsColors.muted,
+                    modifier = Modifier.padding(top = 6.dp))
             }
         },
         confirmButton = { TextButton(onClick = { actions.setHubAddress(text.trim()); open = false }) { Text("Save") } },
@@ -805,6 +875,13 @@ private fun QuickBar(state: ControlUiState, tvs: List<TvStatus>, actions: Contro
                 DropdownMenuItem(text = { Text("Standby screen") }, onClick = { actions.stop(target); inputsOpen = false })
             }
         }
+        // A presentation on the selected TVs: page them together (from the first one's page).
+        val slides = tvs.mapNotNull { it.playback.source as? MediaSource.Slide }
+        slides.firstOrNull()?.takeIf { s0 -> slides.size == tvs.size && slides.all { it.deckId == s0.deckId } }?.let { s0 ->
+            OutlinedButton(enabled = s0.page > 1, onClick = { actions.showSlide(target, s0.deckId, s0.page - 1) }) { Text("\u2039 Page") }
+            Text("${s0.page} / ${s0.pages}", style = MaterialTheme.typography.titleMedium)
+            Button(enabled = s0.page < s0.pages, onClick = { actions.showSlide(target, s0.deckId, s0.page + 1) }) { Text("Page \u203A") }
+        }
         // Netflix and the like: only the apps some selected TV has (boxes set up without
         // them, e.g. with provision-tv.sh but no --streaming, offer none).
         val apps = com.dakotaridge.evs.protocol.StreamingApps.all.filter { a -> tvs.any { a.id in it.apps } }
@@ -824,5 +901,15 @@ private fun QuickBar(state: ControlUiState, tvs: List<TvStatus>, actions: Contro
                 DropdownMenuItem(text = { Text("Back to EVS") }, onClick = { actions.openApp(target, null); appsOpen = false })
             }
         }
+    }
+}
+
+/** Is a welcome up on [tv] now (the tablet's clock)? */
+internal fun welcomeUp(state: ControlUiState, tv: TvStatus, nowMs: Long = System.currentTimeMillis()): Boolean = state.welcomes.any { w ->
+    (w.startAtMs ?: 0) <= nowMs && w.endAtMs > nowMs && when (val t = w.target) {
+        Target.All -> true
+        is Target.InZone -> tv.zone == t.zone
+        is Target.Tv -> tv.tvId == t.tvId
+        is Target.Tvs -> tv.tvId in t.tvIds
     }
 }

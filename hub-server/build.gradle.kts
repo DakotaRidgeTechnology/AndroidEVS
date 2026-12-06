@@ -19,6 +19,7 @@ dependencies {
     implementation(libs.logback.classic)
     implementation(libs.jmdns)
     implementation(libs.angus.mail) // alert emails
+    implementation(libs.pdfbox) // presentations: PDF pages to images
     testImplementation(kotlin("test"))
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.cio)

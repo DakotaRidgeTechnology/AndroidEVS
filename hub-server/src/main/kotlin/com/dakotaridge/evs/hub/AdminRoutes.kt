@@ -68,6 +68,9 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val schedules: List<com.dakotaridge.evs.protocol.SceneSchedule>,
 )
 @Serializable data class AdminLibrary(val videos: List<AdminVideoView>, val freeBytes: Long)
+@Serializable data class AdminDeck(val id: String, val name: String, val pages: Int, val kind: String, val bytes: Long, val addedAt: Long, val showingOn: List<String>)
+@Serializable private data class DeckReq(val id: String, val name: String? = null, val by: Int? = null,
+    val tv: String? = null, val zone: String? = null, val page: Int = 1)
 @Serializable data class HdmiList(val available: Boolean, val inputs: List<HdmiInputs.View>)
 @Serializable private data class AReply(val ok: Boolean, val message: String? = null)
 
@@ -107,6 +110,7 @@ fun Route.adminRoutes(
     hdmi: HdmiInputs? = null,
     library: VideoLibrary? = null,
     programs: Programs? = null,
+    decks: Presentations? = null,
 ) {
     get("/admin") { call.respondText(adminPageHtml(), ContentType.Text.Html) }
 
@@ -346,6 +350,53 @@ fun Route.adminRoutes(
             "play" -> {
                 val target = r.tv?.let { Target.Tv(it) } ?: r.zone?.let { Target.InZone(it) } ?: Target.All
                 call.result(fleet.handleControl(Message.SendContent(target, v.source, synced = true, loop = true)))
+            }
+            else -> call.no("Unknown action")
+        }
+    }
+
+    // ---- presentations ----
+    get("/admin/api/decks") {
+        if (!call.allowed()) return@get call.refuse()
+        val tvs = fleet.snapshot().filter { it.online }
+        call.json(kotlinx.serialization.builtins.ListSerializer(AdminDeck.serializer()), (decks?.list() ?: emptyList()).map { d ->
+            AdminDeck(d.id, d.name, d.files.size, d.kind, decks!!.bytes(d), d.addedAt,
+                tvs.filter { (it.playback.source as? com.dakotaridge.evs.protocol.MediaSource.Slide)?.deckId == d.id }.map { it.name })
+        })
+    }
+    // A PDF (a new presentation), or an image: a new one, or the next page of ?to=<id>.
+    put("/admin/api/decks") {
+        if (!call.allowed()) return@put call.refuse()
+        val store = decks ?: return@put call.no("Presentations are off on this hub")
+        val name = call.request.headers["X-File-Name"]?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) } ?: "Presentation"
+        val type = (call.request.headers[HttpHeaders.ContentType] ?: "").substringBefore(';').trim().lowercase()
+        val length = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+        try {
+            val deck = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (type == "application/pdf" || name.endsWith(".pdf", ignoreCase = true)) store.addPdf(name, length, call.receiveChannel())
+                else store.addImage(call.request.queryParameters["to"], type, name, length, call.receiveChannel())
+            }
+            call.json(AdminDeck.serializer(), AdminDeck(deck.id, deck.name, deck.files.size, deck.kind, store.bytes(deck), deck.addedAt, emptyList()))
+        } catch (e: Presentations.Rejected) {
+            call.no(e.message ?: "Not accepted")
+        }
+    }
+    post("/admin/api/decks/{action}") {
+        if (!call.allowed()) return@post call.refuse()
+        val store = decks ?: return@post call.no("Presentations are off on this hub")
+        val r = call.body(DeckReq.serializer()) ?: return@post call.no("Bad request")
+        val d = store.get(r.id) ?: return@post call.no("That presentation is gone")
+        when (call.parameters["action"]) {
+            "rename" -> { store.rename(d.id, r.name.orEmpty()); call.ok() }
+            "move" -> { store.move(d.id, r.by ?: 0); call.ok() }
+            "delete" -> {
+                val showing = fleet.snapshot().filter { it.online && (it.playback.source as? com.dakotaridge.evs.protocol.MediaSource.Slide)?.deckId == d.id }.map { it.tvId }
+                if (showing.isNotEmpty()) fleet.handleControl(Message.Stop(Target.Tvs(showing)))
+                store.delete(d.id); call.ok()
+            }
+            "show" -> {
+                val target = r.tv?.let { Target.Tv(it) } ?: r.zone?.let { Target.InZone(it) } ?: Target.All
+                call.result(fleet.handleControl(Message.SendContent(target, com.dakotaridge.evs.protocol.MediaSource.Slide(d.id, r.page), synced = false)))
             }
             else -> call.no("Unknown action")
         }

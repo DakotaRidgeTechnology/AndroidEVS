@@ -72,9 +72,24 @@ class PlaybackEngine(
     /** Project name and QR code over the video now on screen. */
     val overlay: StateFlow<Overlay?> = _overlay
 
+    /** Muted from the tablet or admin page (what the hub is told). */
+    private var userMuted = false
+    /** Something covers the screen (a welcome): no sound from under it. */
+    private var covered = false
     private val _muted = MutableStateFlow(false)
-    /** Sound off (Message.Volume mute); every surface follows it. */
+    /** Sound off (Message.Volume mute, or covered); every surface follows it. */
     val muted: StateFlow<Boolean> = _muted
+
+    private fun applySound() {
+        _muted.value = userMuted || covered
+        player.volume = if (_muted.value) 0f else 1f
+    }
+
+    /** A welcome (or anything else) over the whole screen: sound off underneath while it's up. */
+    fun setCovered(on: Boolean) {
+        covered = on
+        applySound()
+    }
 
     init {
         player.addListener(object : Player.Listener {
@@ -92,14 +107,14 @@ class PlaybackEngine(
 
     private fun volume(msg: Message.Volume) {
         when (msg.change) {
-            VolumeChange.MUTE -> _muted.value = true
-            VolumeChange.UNMUTE -> _muted.value = false
+            VolumeChange.MUTE -> userMuted = true
+            VolumeChange.UNMUTE -> userMuted = false
             VolumeChange.UP, VolumeChange.DOWN -> {
-                if (msg.change == VolumeChange.UP) _muted.value = false
+                if (msg.change == VolumeChange.UP) userMuted = false
                 repeat(msg.steps.coerceIn(1, 20)) { adjustVolume(msg.change == VolumeChange.UP) }
             }
         }
-        player.volume = if (_muted.value) 0f else 1f
+        applySound()
         report()
     }
     var externalActivity: String? = null
@@ -154,6 +169,11 @@ class PlaybackEngine(
                     s.soundPath?.let { "http://$host:${s.port}/$it/whep" })
             }
             is MediaSource.HubImage -> {
+                schedule = null
+                player.stop()
+                _screen.value = Screen.Image("${HubLocator.httpBase(hubLocator.url())}/media/${s.path}")
+            }
+            is MediaSource.Slide -> {
                 schedule = null
                 player.stop()
                 _screen.value = Screen.Image("${HubLocator.httpBase(hubLocator.url())}/media/${s.path}")
@@ -304,7 +324,7 @@ class PlaybackEngine(
                     externalActivity = externalActivity,
                     displayOn = displayOn(),
                     liveStats = liveStats.takeIf { _screen.value is Screen.Live },
-                    muted = _muted.value,
+                    muted = userMuted,
                 )
             )
         )

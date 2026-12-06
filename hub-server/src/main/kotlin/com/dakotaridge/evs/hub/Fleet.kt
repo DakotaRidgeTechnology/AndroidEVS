@@ -144,6 +144,36 @@ class Fleet(
             controllers.forEach { it.send(Message.Inputs(value)) }
         }
 
+    /** The presentations (admin page uploads), for the tablets; slides are looked up here. */
+    var decks: Presentations? = null
+    var presentations: List<com.dakotaridge.evs.protocol.Presentation> = emptyList()
+        @Synchronized set(value) {
+            if (value == field) return
+            field = value
+            controllers.forEach { it.send(Message.Presentations(value)) }
+        }
+
+    /** Welcomes on now or to come, for the tablets. */
+    var welcomes: List<com.dakotaridge.evs.protocol.Welcome> = emptyList()
+        @Synchronized set(value) {
+            if (value == field) return
+            field = value
+            controllers.forEach { it.send(Message.Welcomes(value)) }
+        }
+
+    /** The welcome each screen should show now (none: not in the map). */
+    private var welcomeShown: Map<String, Message.ShowWelcome> = emptyMap()
+
+    /** Put up or take down welcomes: each screen is told only when its welcome changes. */
+    @Synchronized
+    fun showWelcomes(byTv: Map<String, Message.ShowWelcome>) {
+        for (id in (welcomeShown.keys + byTv.keys)) {
+            val now = byTv[id]
+            if (now != welcomeShown[id]) tvs[id]?.peer?.send(now ?: Message.ShowWelcome(null))
+        }
+        welcomeShown = byTv
+    }
+
     var scenes: List<Scene> = emptyList()
         @Synchronized set(value) {
             if (value == field) return
@@ -228,6 +258,7 @@ class Fleet(
         if (library.videos.isNotEmpty()) peer.send(library)
         // Screens start at the default: only a different setting needs saying.
         if (liveSyncMs != Message.LiveSync.DEFAULT_MS) peer.send(Message.LiveSync(liveSyncMs))
+        welcomeShown[hello.deviceId]?.let { peer.send(it) }
         broadcastFleet()
     }
 
@@ -299,6 +330,8 @@ class Fleet(
         peer.send(library)
         peer.send(Message.Scenes(scenes))
         if (inputs.isNotEmpty()) peer.send(Message.Inputs(inputs))
+        if (presentations.isNotEmpty()) peer.send(Message.Presentations(presentations))
+        if (welcomes.isNotEmpty()) peer.send(Message.Welcomes(welcomes))
     }
 
     @Synchronized
@@ -321,7 +354,13 @@ class Fleet(
             is Message.SendContent -> {
                 val ids = online(resolve(msg.target)) ?: return "No online TVs match that target"
                 val startAt = if (msg.synced) now() + syncLeadMs else now()
-                val source = (msg.source as? MediaSource.LiveStream)?.let { s -> liveTitle(s.path)?.let { s.copy(title = it) } } ?: msg.source
+                val source = when (val src = msg.source) {
+                    is MediaSource.LiveStream -> liveTitle(src.path)?.let { src.copy(title = it) } ?: src
+                    // The tablet says which presentation and page; the hub says where the picture is.
+                    is MediaSource.Slide -> decks?.get(src.deckId)?.takeIf { it.files.isNotEmpty() }?.slide(src.page)
+                        ?: return "That presentation is gone"
+                    else -> src
+                }
                 ids.forEach { tvs[it]!!.peer!!.send(Message.Play(source, startAt, 0, msg.loop)) }
             }
             is Message.MoveContent -> {
