@@ -160,6 +160,8 @@ setInterval(function () {
   if (has !== hasPicture) {
     hasPicture = has;
     if (window.EVS && window.EVS.picture) window.EVS.picture(has);
+    // No picture from an HDMI input: whatever sound the card still sends is noise.
+    if (CONFIG.hdmi) video.muted = !has;
   }
 }, 500);
 
