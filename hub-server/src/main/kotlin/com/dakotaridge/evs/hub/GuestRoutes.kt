@@ -31,11 +31,16 @@ private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 const val GUEST_COOKIE = "evs_guest"
 
 @Serializable private data class JoinRequest(val code: String)
-@Serializable private data class ShareRequest(val zone: String? = null, val tv: String? = null, val link: String? = null, val input: String? = null)
+@Serializable private data class ShareRequest(val zone: String? = null, val tv: String? = null, val link: String? = null, val input: String? = null, val video: String? = null)
 @Serializable data class GuestInput(val id: String, val name: String)
 @Serializable data class GuestTv(val id: String, val name: String, val online: Boolean, val showing: String?)
 @Serializable data class GuestZone(val id: String, val name: String, val tvs: List<GuestTv>)
-@Serializable data class GuestScreens(val zones: List<GuestZone>, val screenShare: Boolean, val inputs: List<GuestInput> = emptyList())
+@Serializable data class GuestVideo(val id: String, val title: String)
+@Serializable data class GuestScreens(
+    val zones: List<GuestZone>, val screenShare: Boolean, val inputs: List<GuestInput> = emptyList(),
+    /** The hub's video library (those the admin page offers to guests). */
+    val videos: List<GuestVideo> = emptyList(),
+)
 @Serializable private data class Reply(val ok: Boolean, val message: String? = null)
 
 /** What guests may upload, by Content-Type: file extension and largest size. */
@@ -59,7 +64,7 @@ internal object GuestUploads {
  * The guest page's API, under /guest/api: the only API reachable from the guest network.
  * Everything except /join needs the cookie that /join gives for the right code.
  */
-fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: Relay? = null, hdmi: HdmiInputs? = null) {
+fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: Relay? = null, hdmi: HdmiInputs? = null, library: VideoLibrary? = null) {
     // HDMI inputs the admin page lets guests use, and that are plugged in now.
     suspend fun guestInputs(): List<GuestInput> {
         val h = hdmi?.takeIf { it.available && relay != null } ?: return emptyList()
@@ -89,7 +94,8 @@ fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: 
         val zones = fleet.guestZones().map { (z, tvs) ->
             GuestZone(z.id, z.name, tvs.map { GuestTv(it.tvId, it.name, it.online, it.playback.source?.title) })
         }
-        val screens = GuestScreens(zones, screenShare = relay?.available() == true, inputs = guestInputs())
+        val screens = GuestScreens(zones, screenShare = relay?.available() == true, inputs = guestInputs(),
+            videos = library?.list().orEmpty().filter { it.guests }.map { GuestVideo(it.id, it.title) })
         call.respondText(json.encodeToString(GuestScreens.serializer(), screens), ContentType.Application.Json)
     }
 
@@ -154,6 +160,17 @@ fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: 
         call.reply(HttpStatusCode.OK, null)
     }
 
+    // A video from the hub's library, on a loop.
+    post("/guest/api/video") {
+        if (!call.isGuest(access)) return@post call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
+        val req = runCatching { json.decodeFromString(ShareRequest.serializer(), call.receiveText()) }.getOrNull()
+            ?: return@post call.reply(HttpStatusCode.BadRequest, "Bad request")
+        val target = fleet.guestTarget(req.zone, req.tv) ?: return@post call.reply(HttpStatusCode.Forbidden, "Guests can't share to that screen")
+        val video = req.video?.let { library?.get(it) }?.takeIf { it.guests }
+            ?: return@post call.reply(HttpStatusCode.NotFound, "That video isn't available any more")
+        call.send(fleet, target, video.source, loop = true)
+    }
+
     // Upload: PUT the raw file with its Content-Type; ?zone= or ?tv=, &name= the file name.
     put("/guest/api/upload") {
         if (!call.isGuest(access)) return@put call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
@@ -209,7 +226,7 @@ private suspend fun ApplicationCall.reply(status: HttpStatusCode, message: Strin
     respondText(json.encodeToString(Reply.serializer(), Reply(status.value < 300, message)), ContentType.Application.Json, status)
 
 /** Stops a write past [max] bytes, so a missing or false Content-Length can't fill the disk. */
-private class LimitedOutput(private val out: java.io.OutputStream, private val max: Long) : java.io.OutputStream() {
+internal class LimitedOutput(private val out: java.io.OutputStream, private val max: Long) : java.io.OutputStream() {
     class TooBig : java.io.IOException("too big")
     private var n = 0L
     override fun write(b: Int) { if (++n > max) throw TooBig(); out.write(b) }

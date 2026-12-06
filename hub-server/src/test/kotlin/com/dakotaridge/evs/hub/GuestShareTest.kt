@@ -108,6 +108,39 @@ class GuestShareTest {
     }
 
     @Test
+    fun guestsPlayADifferentLibraryVideoOnEachScreen() = testApplication {
+        val media = Files.createTempDirectory("media").toFile()
+        // Uploaded on the admin page earlier (kept on disk; the hub reads them at start).
+        val lib = VideoLibrary(File(media, "library"))
+        val lake = kotlinx.coroutines.runBlocking { lib.add("video/mp4", "lake-house_walkthrough.mp4", 4, io.ktor.utils.io.ByteReadChannel(byteArrayOf(1, 2, 3, 4))) }
+        val farm = kotlinx.coroutines.runBlocking { lib.add("video/mp4", "Farmhouse.mp4", 4, io.ktor.utils.io.ByteReadChannel(byteArrayOf(5, 6, 7, 8))) }
+        val staff = kotlinx.coroutines.runBlocking { lib.add("video/mp4", "Staff only.mp4", 4, io.ktor.utils.io.ByteReadChannel(byteArrayOf(9))) }
+        lib.setGuests(staff.id, false)
+        val access = GuestAccess()
+        val tvs = hub(access, media)
+        val c = cookie(access)
+
+        val screens = client.get("$guestBase/guest/api/screens") { header(HttpHeaders.Cookie, c) }.bodyAsText()
+        assertTrue("lake house walkthrough" in screens && "Farmhouse" in screens, screens)
+        assertTrue("Staff only" !in screens, "hidden from guests: $screens")
+
+        suspend fun play(tv: String, video: String) = client.post("$guestBase/guest/api/video") {
+            header(HttpHeaders.Cookie, c); contentType(ContentType.Application.Json); setBody("""{"tv":"$tv","video":"$video"}""")
+        }
+        assertEquals(HttpStatusCode.OK, play("p1", lake.id).status)
+        assertEquals(HttpStatusCode.OK, play("p2", farm.id).status)
+        val p1 = tvs.getValue("p1").last<Message.Play>()!!
+        assertEquals(MediaSource.HubFile("library/${lake.id}.mp4", "lake house walkthrough"), p1.source)
+        assertTrue(p1.loop, "walkthroughs loop")
+        assertEquals(MediaSource.HubFile("library/${farm.id}.mp4", "Farmhouse"), tvs.getValue("p2").last<Message.Play>()!!.source)
+        // The screens fetch it from the hub's media folder.
+        assertEquals(HttpStatusCode.OK, client.get("http://localhost:8080/media/library/${lake.id}.mp4").status)
+
+        assertEquals(HttpStatusCode.NotFound, play("p1", staff.id).status)
+        assertEquals(HttpStatusCode.Forbidden, play("fd", lake.id).status)
+    }
+
+    @Test
     fun guestCannotShareToAZoneClosedToGuestsOrPlayLibraryFiles() = testApplication {
         val access = GuestAccess()
         hub(access)

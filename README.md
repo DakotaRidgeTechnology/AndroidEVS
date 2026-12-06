@@ -204,6 +204,12 @@ For development, without installing: `./gradlew :hub-server:run`, or
 
 ## Content: formats and storage
 
+**Video library:** the admin page's **Videos** tab keeps videos on the hub (e.g.
+walkthroughs of homes): upload each once, name it, and play it on any screen, a zone or
+all of them, on a loop. Those marked *on guest page* are listed there too: a guest picks a
+screen, then a video, then the next screen and another video. They are kept in the media
+folder (`library/`), until deleted; the nightly backup leaves them out (`--media` adds them).
+
 | | Recommended |
 |---|---|
 | Container | MP4 (`.mp4`), with *faststart* so playback begins at once |

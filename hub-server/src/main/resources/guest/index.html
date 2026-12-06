@@ -34,6 +34,10 @@
   small{color:#64748b}
   label.file{display:block;text-align:center;padding:.9rem;border:1px dashed #475569;border-radius:10px;cursor:pointer;color:#cbd5e1}
   label.file input{display:none}
+  .videos{display:flex;flex-direction:column;gap:.45rem}
+  .videos button{text-align:left;display:flex;justify-content:space-between;align-items:center;gap:.6rem}
+  .videos button .where{font-weight:400;font-size:.85rem;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+  .chip small{display:block;font-size:.75rem;color:inherit;opacity:.75;max-width:11rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style></head>
 <body><main>
 <header>
@@ -56,6 +60,10 @@
   <div id="zones" class="card"></div>
 
   <h2>2. Share</h2>
+  <div id="videosCard" class="card hidden">
+    <p style="margin:0 0 .6rem">Play a video on the screen you picked. Pick another screen for the next one.</p>
+    <div id="videos" class="videos"></div>
+  </div>
   <div class="card">
     <label class="file">Choose a video or photo<input id="file" type="file" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,image/heic"></label>
     <progress id="prog" max="100" value="0"></progress>
@@ -102,13 +110,16 @@
       draw(r.zones || []);
       screenButton(r.screenShare);
       drawInputs(r.inputs || []);
+      drawVideos(r.videos || [], r.zones || []);
     }).catch(function () { show("join"); });
   }
 
-  function chip(label, key, on, online) {
+  function chip(label, key, on, online, showing) {
     var b = document.createElement("button");
     b.className = "chip" + (on ? " on" : "") + (online ? "" : " off");
     b.textContent = label;
+    // What it shows now, under its name: which walkthrough is on which screen.
+    if (showing) { var sm = document.createElement("small"); sm.textContent = "▶ " + showing; b.appendChild(sm); }
     b.onclick = function () { target = key; load(); };
     return b;
   }
@@ -125,7 +136,7 @@
       z.tvs.forEach(function (t) {
         var key = z.tvs.length > 1 ? { tv: t.id } : { zone: z.id };
         var on = z.tvs.length > 1 ? target.tv === t.id : target.zone === z.id;
-        chips.appendChild(chip(t.name + (t.showing ? " ▶" : ""), key, on, t.online));
+        chips.appendChild(chip(t.name, key, on, t.online, t.showing));
       });
       d.appendChild(chips); box.appendChild(d);
     });
@@ -157,6 +168,25 @@
       b.onclick = function () {
         var body = { input: i.id }; if (target.tv) body.tv = target.tv; else body.zone = target.zone;
         api("POST", "input", JSON.stringify(body), { "Content-Type": "application/json" }).then(function (r) { result(r, i.name + " is on the screens"); });
+      };
+      box.appendChild(b);
+    });
+  }
+
+  // The hub's video library: one tap plays it, on a loop, on the screen(s) picked above.
+  function drawVideos(videos, zones) {
+    var box = el("videos"); box.textContent = "";
+    el("videosCard").classList.toggle("hidden", !videos.length);
+    var where = {};
+    zones.forEach(function (z) { z.tvs.forEach(function (t) { if (t.showing) (where[t.showing] = where[t.showing] || []).push(t.name); }); });
+    videos.forEach(function (v) {
+      var b = document.createElement("button"); b.className = "secondary";
+      var t = document.createElement("span"); t.textContent = v.title; b.appendChild(t);
+      if (where[v.title]) { var w = document.createElement("span"); w.className = "where"; w.textContent = where[v.title].join(", "); b.appendChild(w); }
+      b.onclick = function () {
+        var body = { video: v.id }; if (target.tv) body.tv = target.tv; else body.zone = target.zone;
+        say("msg", "Starting " + v.title + "…");
+        api("POST", "video", JSON.stringify(body), { "Content-Type": "application/json" }).then(function (r) { result(r, v.title + " is playing"); });
       };
       box.appendChild(b);
     });

@@ -44,6 +44,8 @@
   .badge.ok{background:#14532d;color:#bbf7d0}.badge.warn{background:#713f12;color:#fde68a}
   a{color:#93c5fd}
   input[type=file]{max-width:100%;min-width:0}
+  .inline{display:flex;align-items:center;gap:.4rem;flex-wrap:nowrap;white-space:nowrap}
+  td input[type=checkbox]{width:auto;min-width:0}
   .center{max-width:24rem;margin:12vh auto}
   .center input{width:100%;margin:.4rem 0}
 </style></head>
@@ -69,6 +71,7 @@
   <h1>EVS admin</h1>
   <nav>
     <button data-tab="screens" class="on">Screens</button>
+    <button data-tab="videos">Videos</button>
     <button data-tab="zones">Zones &amp; guests</button>
     <button data-tab="look">Logo &amp; colours</button>
     <button data-tab="apps">Apps &amp; updates</button>
@@ -106,6 +109,25 @@
   <div id="provCard" class="card hidden">
     <div class="row"><strong id="provTitle">Updating screens</strong><span id="provState" class="badge"></span></div>
     <pre id="provLog" style="margin-top:.6rem"></pre>
+  </div>
+</section>
+
+<section data-page="videos" class="hidden">
+  <h2>Video library</h2>
+  <div class="card">
+    <p class="dim" style="margin-top:0">Videos kept on the hub, such as walkthroughs. Upload each one once; it stays until you
+    delete it. Each one can play on any screen, on a loop: from here, or from the guest page for those marked
+    <em>on guest page</em> (in this order). MP4 (H.264) plays best; up to 20 GB each.</p>
+    <div class="row">
+      <label style="display:inline-block"><input type="file" id="libFile" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" multiple class="hidden"><button id="libPick">Upload videos…</button></label>
+      <span id="libFree" class="dim"></span>
+    </div>
+    <progress id="libProg" max="100" value="0" class="hidden" style="width:100%;margin-top:.6rem"></progress>
+    <div id="libMsg" class="msg"></div>
+    <table style="margin-top:.6rem">
+      <thead><tr><th>Name</th><th>Size</th><th>Showing on</th><th>Guests</th><th>Play on</th><th></th></tr></thead>
+      <tbody id="libRows"></tbody>
+    </table>
   </div>
 </section>
 
@@ -322,7 +344,7 @@
     return api("GET", "state").then(function (s) {
       S = s;
       if (!editing) { drawTvs(); drawZones(); }
-      drawHdmi();
+      drawHdmi(); drawLibrary();
       drawGuests(); drawLook(); drawApps(s.apps); drawHub();
     }).catch(function () {});
   }
@@ -360,6 +382,83 @@
       });
     }).catch(function () {});
   }
+
+  // ---- video library ----
+  var libEditing = false, libUploading = false;
+  function size(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1048576)) + " MB"; }
+  function drawLibrary() {
+    api("GET", "library").then(function (r) {
+      if (libEditing) return;
+      $("libFree").textContent = r.freeBytes ? size(r.freeBytes) + " free on the hub" : "";
+      var body = $("libRows"); body.textContent = "";
+      if (!r.videos.length) { body.appendChild(h("tr", {}, [h("td", { colspan: 6, class: "dim", text: "No videos yet." })])); return; }
+      r.videos.forEach(function (v) {
+        var name = h("input", { value: v.title, style: "width:100%" });
+        name.onfocus = function () { libEditing = true; };
+        name.onchange = function () { libEditing = false; api("POST", "library/rename", { id: v.id, title: name.value }).then(done("Renamed")); };
+        name.onblur = function () { libEditing = false; };
+        var guests = h("input", { type: "checkbox", title: "Offer this video on the guest page" });
+        guests.checked = !!v.guests;
+        guests.onchange = function () { api("POST", "library/guests", { id: v.id, on: guests.checked }).then(done(guests.checked ? "On the guest page" : "Hidden from guests")); };
+        // Where to play it: all screens, a zone, or one screen.
+        var where = h("select", {}, [h("option", { value: "", text: "All screens" })]
+          .concat(S.zones.map(function (z) { return h("option", { value: "zone:" + z.id, text: z.name + " (all)" }); }))
+          .concat(S.tvs.filter(function (t) { return t.online; }).map(function (t) { return h("option", { value: "tv:" + t.id, text: t.name }); })));
+        where.onfocus = function () { libEditing = true; }; where.onblur = function () { libEditing = false; };
+        function play() {
+          libEditing = false;
+          var b = { id: v.id }, w = where.value;
+          if (w.indexOf("zone:") === 0) b.zone = w.slice(5); else if (w.indexOf("tv:") === 0) b.tv = w.slice(3);
+          api("POST", "library/play", b).then(done("Playing " + v.title));
+        }
+        body.appendChild(h("tr", {}, [
+          h("td", {}, [name]),
+          h("td", { class: "dim", style: "white-space:nowrap", text: size(v.size) }),
+          h("td", { class: "dim", text: v.showingOn.length ? v.showingOn.join(", ") : "–" }),
+          h("td", {}, [h("label", { class: "inline" }, [guests, h("span", { class: "dim", text: "on guest page" })])]),
+          h("td", {}, [h("div", { class: "inline" }, [where, h("button", { class: "small", text: "Play", onclick: play })])]),
+          h("td", {}, [h("div", { class: "inline" }, [
+            h("button", { class: "sec small", text: "↑", title: "Move up", onclick: function () { api("POST", "library/move", { id: v.id, by: -1 }).then(done()); } }),
+            h("button", { class: "sec small", text: "↓", title: "Move down", onclick: function () { api("POST", "library/move", { id: v.id, by: 1 }).then(done()); } }),
+            h("button", { class: "bad small", text: "Delete", onclick: function () {
+              if (confirm("Delete " + v.title + "? Screens playing it go back to standby.")) api("POST", "library/delete", { id: v.id }).then(done("Deleted"));
+            } }),
+          ])]),
+        ]));
+      });
+    }).catch(function () {});
+  }
+  $("libPick").onclick = function () { $("libFile").click(); };
+  // Several files: one after another, with progress.
+  $("libFile").onchange = function () {
+    var files = Array.prototype.slice.call(this.files); this.value = "";
+    if (!files.length || libUploading) return;
+    libUploading = true;
+    var prog = $("libProg"), i = 0, failed = [];
+    (function next() {
+      if (i >= files.length) {
+        libUploading = false; prog.classList.add("hidden");
+        if (failed.length) msg("libMsg", failed.join(" · "), "err"); else msg("libMsg", files.length === 1 ? "Uploaded" : "Uploaded " + files.length + " videos", "ok");
+        drawLibrary(); return;
+      }
+      var f = files[i++], x = new XMLHttpRequest();
+      var type = f.type || (/\.mov$/i.test(f.name) ? "video/quicktime" : /\.webm$/i.test(f.name) ? "video/webm" : "video/mp4");
+      msg("libMsg", "Uploading " + f.name + (files.length > 1 ? " (" + i + " of " + files.length + ")" : "") + "…");
+      prog.value = 0; prog.classList.remove("hidden");
+      x.open("PUT", "/admin/api/library");
+      x.setRequestHeader("Content-Type", type);
+      x.setRequestHeader("X-File-Name", encodeURIComponent(f.name));
+      x.upload.onprogress = function (e) { if (e.lengthComputable) prog.value = 100 * e.loaded / e.total; };
+      x.onload = function () {
+        var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
+        if (x.status === 401) { libUploading = false; showSignin(); return; }
+        if (r.ok === false || x.status >= 300) failed.push(f.name + ": " + (r.message || "upload failed"));
+        drawLibrary(); next();
+      };
+      x.onerror = function () { failed.push(f.name + ": the upload broke off"); next(); };
+      x.send(f);
+    })();
+  };
 
   function guestToggle(i) {
     var box = h("input", { type: "checkbox", title: "Show this input on the guest page" });

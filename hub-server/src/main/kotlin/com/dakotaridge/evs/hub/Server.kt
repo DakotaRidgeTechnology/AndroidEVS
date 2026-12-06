@@ -51,6 +51,7 @@ fun Application.hubModule(
     airplay: AirPlay? = null,
     admin: AdminContext? = null,
     hdmi: HdmiInputs? = null,
+    library: VideoLibrary = VideoLibrary(File(mediaDir, "library")),
 ) {
     admin?.let { fleet.theme = loadTheme(it.settingsFile) }
     fleet.standby = standby.current
@@ -209,8 +210,8 @@ fun Application.hubModule(
                 return@post call.respondText("zone: ${fleet.zones.joinToString { it.id }}", status = HttpStatusCode.NotFound)
             call.respondText("guests ${if (on) "on" else "off"}")
         }
-        guestRoutes(fleet, guests, mediaDir, relay, hdmi)
-        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay, hdmi) }
+        guestRoutes(fleet, guests, mediaDir, relay, hdmi, library)
+        admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay, hdmi, library) }
         webSocket("/ws") { handleSession(fleet) }
     }
 }

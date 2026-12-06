@@ -48,6 +48,10 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class ProvisionReq(val ids: List<String>)
 @Serializable private data class TokenReq(val token: String = "")
 @Serializable private data class HdmiReq(val id: String, val zone: String? = null, val name: String? = null, val on: Boolean? = null)
+@Serializable private data class VideoReq(val id: String, val title: String? = null, val on: Boolean? = null, val by: Int? = null,
+    val zone: String? = null, val tv: String? = null)
+@Serializable data class AdminVideoView(val id: String, val title: String, val size: Long, val addedAt: Long, val guests: Boolean, val showingOn: List<String>)
+@Serializable data class AdminLibrary(val videos: List<AdminVideoView>, val freeBytes: Long)
 @Serializable data class HdmiList(val available: Boolean, val inputs: List<HdmiInputs.View>)
 @Serializable private data class AReply(val ok: Boolean, val message: String? = null)
 
@@ -83,6 +87,7 @@ fun Route.adminRoutes(
     relay: Relay?,
     airplay: AirPlay?,
     hdmi: HdmiInputs? = null,
+    library: VideoLibrary? = null,
 ) {
     get("/admin") { call.respondText(adminPageHtml(), ContentType.Text.Html) }
 
@@ -280,6 +285,49 @@ fun Route.adminRoutes(
         val r = call.body(HdmiReq.serializer()) ?: return@post call.no("Bad request")
         if (!HdmiInputs.isInput(r.id)) return@post call.no("No such input")
         h.rename(r.id, r.name.orEmpty()); call.ok()
+    }
+
+    // ---- video library ----
+    get("/admin/api/library") {
+        if (!call.allowed()) return@get call.refuse()
+        val lib = library ?: return@get call.json(AdminLibrary.serializer(), AdminLibrary(emptyList(), 0))
+        val tvs = fleet.snapshot().filter { it.online }
+        call.json(AdminLibrary.serializer(), AdminLibrary(lib.list().map { v ->
+            AdminVideoView(v.id, v.title, v.size, v.addedAt, v.guests, tvs.filter { v.isShownBy(it.playback.source) }.map { it.name })
+        }, lib.freeBytes()))
+    }
+    put("/admin/api/library") {
+        if (!call.allowed()) return@put call.refuse()
+        val lib = library ?: return@put call.no("The video library is off on this hub")
+        val name = call.request.headers["X-File-Name"]?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) } ?: "Video"
+        try {
+            lib.add(call.request.headers[HttpHeaders.ContentType] ?: "", name, call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull(), call.receiveChannel())
+            call.ok()
+        } catch (e: VideoLibrary.Rejected) {
+            call.no(e.message ?: "Not accepted")
+        }
+    }
+    post("/admin/api/library/{action}") {
+        if (!call.allowed()) return@post call.refuse()
+        val lib = library ?: return@post call.no("The video library is off on this hub")
+        val r = call.body(VideoReq.serializer()) ?: return@post call.no("Bad request")
+        val v = lib.get(r.id) ?: return@post call.no("That video is gone")
+        when (call.parameters["action"]) {
+            "rename" -> { lib.rename(v.id, r.title.orEmpty()); call.ok() }
+            "guests" -> { lib.setGuests(v.id, r.on == true); call.ok() }
+            "move" -> { lib.move(v.id, r.by ?: 0); call.ok() }
+            "delete" -> {
+                // Screens playing it go back to standby first (the file is about to go).
+                val showing = fleet.snapshot().filter { it.online && v.isShownBy(it.playback.source) }.map { it.tvId }
+                if (showing.isNotEmpty()) fleet.handleControl(Message.Stop(Target.Tvs(showing)))
+                lib.delete(v.id); call.ok()
+            }
+            "play" -> {
+                val target = r.tv?.let { Target.Tv(it) } ?: r.zone?.let { Target.InZone(it) } ?: Target.All
+                call.result(fleet.handleControl(Message.SendContent(target, v.source, synced = true, loop = true)))
+            }
+            else -> call.no("Unknown action")
+        }
     }
 
     post("/admin/api/provision") {
