@@ -162,6 +162,9 @@ function checkPicture(flowing) {
     if (window.EVS && window.EVS.picture) window.EVS.picture(has);
     // No picture from an HDMI input: whatever sound the card still sends is noise.
     if (CONFIG.hdmi) video.muted = !has;
+    // And hide the video (only the element: the page keeps running and finds the picture
+    // again): on Android it can be drawn on its own layer, above the app's slate.
+    video.style.visibility = has ? "visible" : "hidden";
   }
 }
 setInterval(function () {
