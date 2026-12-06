@@ -29,7 +29,7 @@ class AirPlayTest {
         assertTrue(sink.startsWith("identity !"), "UxPlay puts name= after the first word")
         assertTrue(sink.endsWith("! fakesink"), "and sync= after the last, which must be a real sink")
         assertEquals("no", cmd[cmd.indexOf("-vsync") + 1], "frames not held back for the sound's timing")
-        assertTrue("intervideosrc channel=airplay-conference_room ! video/x-raw,framerate=30/1" in sink, "re-timed: UxPlay's frames have no timestamps")
+        assertTrue("intervideosrc channel=airplay-conference_room timeout=86400000000000 ! video/x-raw,framerate=30/1" in sink, "re-timed: UxPlay's frames have no timestamps")
     }
 
     @Test

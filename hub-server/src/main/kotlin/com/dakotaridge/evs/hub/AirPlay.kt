@@ -66,9 +66,10 @@ class AirPlay(
         // identity first. Then intervideosink/intervideosrc: frames in as they come, out on a
         // steady frame rate with fresh timestamps from the clock (without them the screens show
         // only the first frame). Re-encoded for the relay, then a tee to the relay, ending in
-        // a fakesink, which takes "sync".
+        // a fakesink, which takes "sync". A phone sends frames only when its screen changes:
+        // intervideosrc keeps repeating the last one (by default it turns black after 1 s).
         "-vs", "identity ! videoconvert ! intervideosink channel=${spec.path} sync=false " +
-            "intervideosrc channel=${spec.path} ! video/x-raw,framerate=${encoder.fps}/1 ! videoconvert ! ${encoder.x264()} ! tee name=relay " +
+            "intervideosrc channel=${spec.path} timeout=$STILL_NS ! video/x-raw,framerate=${encoder.fps}/1 ! videoconvert ! ${encoder.x264()} ! tee name=relay " +
             "! queue ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0 relay. ! queue ! fakesink",
     ) + soundArgs(spec)
 
@@ -145,6 +146,9 @@ class AirPlay(
     fun stopAll() = apply(emptyList())
 
     companion object {
+        /** How long intervideosrc keeps showing a phone's last frame: a day, i.e. always. */
+        const val STILL_NS = 86_400_000_000_000L
+
         fun pathFor(zoneId: String) = "airplay-" + zoneId.lowercase().replace(Regex("[^a-z0-9_-]"), "-")
 
         /** A locally administered MAC address derived from the zone id. */
