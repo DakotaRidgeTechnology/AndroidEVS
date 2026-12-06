@@ -93,6 +93,7 @@ fun Application.hubModule(
         fleet.liveTitle = { path -> if (HdmiInputs.isInput(path)) hdmi.name(path) else null }
         launch {
             var cards = emptyList<HdmiInputs.Card>()
+            val flat = HashMap<String, Int>()
             var scannedAt = 0L
             while (true) {
                 runCatching {
@@ -102,6 +103,14 @@ fun Application.hubModule(
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         if (System.currentTimeMillis() - scannedAt > 5_000) { cards = hdmi.cards(); scannedAt = System.currentTimeMillis() }
                         hdmi.apply(shown, cards)
+                    }
+                    // No signal for 2 s in a row (one flat frame can be a real black slide
+                    // changing): the screens show their slate; any detail brings the picture back.
+                    for (id in shown) {
+                        val s = hdmi.signal(id)
+                        val flatFor = if (s == false) (flat[id] ?: 0) + 1 else 0
+                        flat[id] = flatFor
+                        fleet.liveSignal(id, flatFor < 2)
                     }
                 }.onFailure { this@hubModule.environment.log.warn("HDMI inputs: {}", it.message) }
                 delay(1_000)

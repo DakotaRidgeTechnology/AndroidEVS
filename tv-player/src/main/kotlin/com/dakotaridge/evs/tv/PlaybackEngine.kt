@@ -64,6 +64,8 @@ class PlaybackEngine(
                 when (msg) {
                     is Message.Play -> play(msg)
                     Message.StopPlayback -> stop()
+                    is Message.LiveSignal -> (_screen.value as? Screen.Live)?.takeIf { it.whepUrl.endsWith("/${msg.path}/whep") }
+                        ?.let { _liveSignal.value = msg.signal }
                     else -> Unit
                 }
             }
@@ -96,6 +98,7 @@ class PlaybackEngine(
                 schedule = null
                 player.stop()
                 liveStats = null
+                _liveSignal.value = true
                 _screen.value = Screen.Live("http://$host:${s.port}/${s.path}/whep", s.title)
             }
             is MediaSource.HubImage -> {
@@ -135,6 +138,10 @@ class PlaybackEngine(
     }
 
     @Volatile private var liveStats: String? = null
+
+    private val _liveSignal = MutableStateFlow(true)
+    /** For an HDMI input: does the hub see a picture on the card? (Message.LiveSignal) */
+    val liveSignal: StateFlow<Boolean> = _liveSignal
 
     /** From the live player page, every few seconds: passed on to the hub (admin page). */
     fun liveStats(text: String) {

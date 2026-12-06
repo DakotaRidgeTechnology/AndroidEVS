@@ -104,6 +104,14 @@ sealed interface Message {
      * Colours, as "#rrggbb": [accent] for highlights, [background] behind the default standby
      * screen and the guest page. Set on the admin page. Sent on connect and on change.
      */
+    /**
+     * Whether the HDMI input at [path] has a picture (hub -> TVs showing it, every second).
+     * Capture cards keep sending frames (black) and noise with no cable in; the hub looks at
+     * the picture and says so, and the screens show "No signal" and mute.
+     */
+    @Serializable @SerialName("live_signal")
+    data class LiveSignal(val path: String, val signal: Boolean) : Message
+
     @Serializable @SerialName("theme")
     data class Theme(val accent: String = "#2563eb", val background: String = "#0b1120") : Message
 

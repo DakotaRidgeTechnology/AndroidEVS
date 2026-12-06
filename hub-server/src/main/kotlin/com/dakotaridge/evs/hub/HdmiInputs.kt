@@ -31,6 +31,8 @@ class HdmiInputs(
     private val height: Int = 1080,
     private val fps: Int = 30,
     private val encoder: LiveEncoder = LiveEncoder(),
+    /** Where each running input leaves a small grey copy of its picture, twice a second. */
+    private val thumbDir: File? = namesFile?.let { File(it.parentFile, "hdmi") },
     private val idleStopMs: Long = 10_000,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -125,7 +127,12 @@ class HdmiInputs(
         val camCaps = "$raw,framerate=$fps/1;$raw,framerate=60/1;image/jpeg,width=$width,height=$height;$raw;image/jpeg;video/x-raw"
         val video = "v4l2src device=${card.device} do-timestamp=true ! $camCaps ! decodebin ! videoconvert ! videoscale ! videorate " +
             "! video/x-raw,format=I420,width=$width,height=$height,framerate=$fps/1,pixel-aspect-ratio=1/1 " +
-            "! ${encoder.copy(fps = fps).x264()} ! queue ! relay."
+            (if (thumbDir != null) "! tee name=pic " else "") +
+            "! queue ! ${encoder.copy(fps = fps).x264()} ! queue ! relay." +
+            // The picture check: 160x90 grey, twice a second, overwriting one file (see signal()).
+            (if (thumbDir != null) " pic. ! queue leaky=downstream max-size-buffers=2 ! videorate drop-only=true " +
+                "! video/x-raw,framerate=2/1 ! videoscale ! video/x-raw,width=$THUMB_W,height=$THUMB_H ! videoconvert " +
+                "! video/x-raw,format=GRAY8 ! multifilesink location=${thumbFile(card.id)} async=false sync=false" else "")
         // provide-clock=false: the pipeline runs on the system clock. With the card's sound as
         // the clock (GStreamer's default), it advanced in jumps, every video frame between two
         // jumps got the same time, and videorate kept one of them: about 1 fps reached the TVs.
@@ -135,6 +142,20 @@ class HdmiInputs(
         else ""
         val sink = "rtspclientsink name=relay location=$rtsp/${card.id} protocols=tcp latency=0 "
         return listOf(gst, "-e") + (sink + video + audio).split(' ').filter { it.isNotEmpty() }
+    }
+
+    private fun thumbFile(id: String) = File(thumbDir, "$id.gray")
+
+    /**
+     * Has input [id] a picture? False when its last frame (at most 3 s old) is flat (the
+     * black a capture card sends with no cable in), true when it has any detail, null when
+     * not known (not running, no fresh frame).
+     */
+    fun signal(id: String): Boolean? {
+        val f = thumbDir?.let { thumbFile(id) } ?: return null
+        if (!f.exists() || clock() - f.lastModified() > 3_000) return null
+        val px = runCatching { f.readBytes() }.getOrNull()?.takeIf { it.size == THUMB_W * THUMB_H } ?: return null
+        return !isFlat(px)
     }
 
     private class Running(val card: Card, val sound: Boolean, val process: Process, val startedAt: Long)
@@ -155,6 +176,7 @@ class HdmiInputs(
         val now = clock()
         shown.forEach { lastWanted[it] = now }
         val byId = cards.associateBy { it.id }
+        thumbDir?.mkdirs()
         running.entries.removeIf { (id, r) ->
             val died = !r.process.isAlive
             val idle = now - (lastWanted[id] ?: 0) > idleStopMs
@@ -197,5 +219,14 @@ class HdmiInputs(
         private val NAMES = MapSerializer(String.serializer(), String.serializer())
         private val IDS = kotlinx.serialization.builtins.ListSerializer(String.serializer())
         fun isInput(path: String) = path.matches(Regex("hdmi-\\d+"))
+        const val THUMB_W = 160
+        const val THUMB_H = 90
+
+        /** No detail at all: every pixel within a few levels of the others (noise allowed). */
+        fun isFlat(px: ByteArray): Boolean {
+            var lo = 255; var hi = 0
+            for (b in px) { val v = b.toInt() and 0xff; if (v < lo) lo = v; if (v > hi) hi = v }
+            return hi - lo <= 6
+        }
     }
 }

@@ -149,11 +149,15 @@ setInterval(report, 5000);
 // picture, so none means no signal. Only after 3 s, so a short drop or the start doesn't
 // flash the slate.
 var decoded = -1, lastGood = performance.now(), hasPicture = true, ended = false;
+// The hub says an HDMI input has no signal (its capture card sends black frames and noise
+// with no cable in, so the frames alone don't tell): hide and mute right away.
+var hubNoSignal = false;
+function hubSignal(on) { hubNoSignal = !on; checkPicture(false); }
 function checkPicture(flowing) {
   var now = performance.now();
   var connected = pc && pc.connectionState === "connected";
   if (connected && (flowing || !CONFIG.hdmi)) lastGood = now;
-  var has = now - lastGood < 3000;
+  var has = now - lastGood < 3000 && !hubNoSignal;
   // A share or AirPlay that has been gone for 30 s won't come back (e.g. the hub restarted
   // and forgot it): back to the standby screen. An HDMI input keeps its "No signal" slate.
   if (!CONFIG.hdmi && now - lastGood > 30000 && window.EVS && window.EVS.end && !ended) { ended = true; window.EVS.end(); }

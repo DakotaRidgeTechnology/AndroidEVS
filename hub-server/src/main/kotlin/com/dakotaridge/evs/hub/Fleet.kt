@@ -191,6 +191,13 @@ class Fleet(
         return ids.size
     }
 
+    /** Tell the TVs showing the live stream at [path] whether it has a picture. */
+    @Synchronized
+    fun liveSignal(path: String, signal: Boolean) {
+        tvs.values.filter { it.peer != null && (it.status.playback.source as? MediaSource.LiveStream)?.path == path }
+            .forEach { it.peer!!.send(Message.LiveSignal(path, signal)) }
+    }
+
     /** Stop the TVs that are showing [source]. Returns how many. */
     @Synchronized
     fun stopShowing(source: MediaSource): Int {

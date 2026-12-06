@@ -44,6 +44,10 @@ fun LiveSurface(app: EvsTvApp, s: Screen.Live) = key(s) {
     // The page says when there's no picture (not connected, or an HDMI input sending no
     // frames, for 3 s): then a slate in the company's colours says so, instead of black.
     val picture = remember { mutableStateOf(true) }
+    // The hub's word on an HDMI input's signal (it looks at the card's picture).
+    val signal by app.engine.liveSignal.collectAsStateWithLifecycle()
+    val web = remember { mutableStateOf<WebView?>(null) }
+    androidx.compose.runtime.LaunchedEffect(signal, web.value) { web.value?.evaluateJavascript("hubSignal($signal)", null) }
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -59,11 +63,12 @@ fun LiveSurface(app: EvsTvApp, s: Screen.Live) = key(s) {
                     addJavascriptInterface(LiveBridge(app.engine, s) { picture.value = it }, "EVS")
                     val origin = java.net.URI(s.whepUrl).resolve("/").toString()
                     loadDataWithBaseURL(origin, livePlayerPage(ctx, s), "text/html", "utf-8", null)
+                    web.value = this
                 }
             },
             onRelease = { it.destroy() },
         )
-        if (!picture.value) NoPicture(app, s)
+        if (!picture.value || !signal) NoPicture(app, s)
     }
 }
 
