@@ -75,6 +75,8 @@ function start() {
     // would stay first, and the screen would stay black.
     if (!stream || stream.pc !== p) { stream = new MediaStream(); stream.pc = p; video.srcObject = stream; }
     stream.addTrack(e.track);
+    receivers[e.track.kind] = e.receiver;
+    applyHold();
     video.play().catch(function () {});
   };
   p.onconnectionstatechange = function () {
@@ -108,6 +110,39 @@ function start() {
   });
 }
 
+// ---- In step with the other screens ----
+// Every screen gets each frame from the hub at practically the same moment (same LAN, same
+// relay); what differs is how long each box takes to show it. So each measures, per frame,
+// the time from the frame's arrival to its display, and holds frames in its buffer until
+// that time is the hub's target (setSync, e.g. 200 ms): then all show the same frame together.
+var syncTarget = 0, hold = 0, receivers = {}, delays = [], shownDelay = null;
+function setSync(ms) { syncTarget = ms; if (!ms) { hold = 0; applyHold(); } }
+function applyHold() {
+  ["video", "audio"].forEach(function (k) {
+    var r = receivers[k];
+    if (r && "jitterBufferTarget" in r) r.jitterBufferTarget = syncTarget ? hold : null;
+  });
+}
+if (video.requestVideoFrameCallback) {
+  var onFrame = function (now, m) {
+    if (m.receiveTime && m.expectedDisplayTime) delays.push(m.expectedDisplayTime - m.receiveTime);
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+}
+setInterval(function () {
+  var d = delays.slice().sort(function (a, b) { return a - b; }); delays = [];
+  if (d.length < 5) { shownDelay = null; return; }
+  shownDelay = d[Math.floor(d.length / 2)];
+  if (!syncTarget) return;
+  // A third of the difference each second: settles in a few seconds without overshooting (the
+  // buffer itself moves gradually). Never below 20 ms (a buffer of nothing drops frames).
+  var err = syncTarget - shownDelay;
+  if (Math.abs(err) < 4) return;
+  hold = Math.max(20, Math.min(2000, hold + err * 0.35));
+  applyHold();
+}, 1000);
+
 // What this box gets and draws, for the admin page.
 function report() {
   if (!pc || !window.EVS) return;
@@ -134,11 +169,12 @@ function report() {
       "drawn " + Math.round(r.width * dpr) + "x" + Math.round(r.height * dpr) + " on " + Math.round(screen.width * (window.devicePixelRatio || 1)) + "x" + Math.round(screen.height * (window.devicePixelRatio || 1)),
       "buffer " + Math.round(buffer) + " ms",
       viaTcp ? "TCP" : "UDP",
+      shownDelay == null ? "" : syncTarget ? "in step " + Math.round(shownDelay) + "/" + syncTarget + " ms" : "shown " + Math.round(shownDelay) + " ms after arrival",
     ];
     if (v.decoderImplementation) parts.push("decoder " + v.decoderImplementation);
     if (lost > 0) parts.push(lost + " packets lost");
     if (dropped > 0) parts.push(dropped + " frames dropped in 5 s");
-    window.EVS.stats(parts.join(", "));
+    window.EVS.stats(parts.filter(Boolean).join(", "));
   }).catch(function () {});
 }
 setInterval(report, 5000);

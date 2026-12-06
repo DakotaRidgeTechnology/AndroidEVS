@@ -64,6 +64,7 @@ class PlaybackEngine(
                 when (msg) {
                     is Message.Play -> play(msg)
                     Message.StopPlayback -> stop()
+                    is Message.LiveSync -> _liveSyncMs.value = msg.targetMs
                     is Message.LiveSignal -> (_screen.value as? Screen.Live)?.takeIf { it.whepUrl.endsWith("/${msg.path}/whep") }
                         ?.let { _liveSignal.value = msg.signal }
                     else -> Unit
@@ -138,6 +139,10 @@ class PlaybackEngine(
     }
 
     @Volatile private var liveStats: String? = null
+
+    private val _liveSyncMs = MutableStateFlow(200)
+    /** Live video sync target from the hub (Message.LiveSync; 0 = off). */
+    val liveSyncMs: StateFlow<Int> = _liveSyncMs
 
     private val _liveSignal = MutableStateFlow(true)
     /** For an HDMI input: does the hub see a picture on the card? (Message.LiveSignal) */

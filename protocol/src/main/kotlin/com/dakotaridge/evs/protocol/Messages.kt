@@ -112,6 +112,14 @@ sealed interface Message {
     @Serializable @SerialName("live_signal")
     data class LiveSignal(val path: String, val signal: Boolean) : Message
 
+    /**
+     * Live video in step across screens (hub -> TV, on connecting): each screen holds frames
+     * until [targetMs] after they arrive, so every screen shows the same frame together.
+     * 0 = off (each shows frames as soon as it can).
+     */
+    @Serializable @SerialName("live_sync")
+    data class LiveSync(val targetMs: Int) : Message
+
     @Serializable @SerialName("theme")
     data class Theme(val accent: String = "#2563eb", val background: String = "#0b1120") : Message
 

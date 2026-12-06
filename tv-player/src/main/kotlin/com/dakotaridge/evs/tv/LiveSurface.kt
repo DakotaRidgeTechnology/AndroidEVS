@@ -48,6 +48,8 @@ fun LiveSurface(app: EvsTvApp, s: Screen.Live) = key(s) {
     val signal by app.engine.liveSignal.collectAsStateWithLifecycle()
     val web = remember { mutableStateOf<WebView?>(null) }
     androidx.compose.runtime.LaunchedEffect(signal, web.value) { web.value?.evaluateJavascript("hubSignal($signal)", null) }
+    val sync by app.engine.liveSyncMs.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(sync, web.value) { web.value?.evaluateJavascript("setSync($sync)", null) }
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),

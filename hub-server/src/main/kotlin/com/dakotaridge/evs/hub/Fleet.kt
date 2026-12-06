@@ -71,6 +71,9 @@ class Fleet(
         var appVersion: String? = null
     }
 
+    /** Live video sync target for the screens (EVS_LIVE_SYNC_MS), sent as they connect. */
+    var liveSyncMs: Int = 200
+
     /** Colours for the TVs' notes and default standby screen, and the guest page. */
     var theme: Message.Theme = Message.Theme()
         @Synchronized set(value) { field = value; updateTvs(); controllers.forEach { it.send(value) } }
@@ -160,6 +163,7 @@ class Fleet(
         )
         tvs[hello.deviceId] = TvEntry(status, peer, now()).also { it.address = address; it.appVersion = hello.appVersion }
         peer.send(Message.Standby(standby))
+        peer.send(Message.LiveSync(liveSyncMs))
         broadcastFleet()
     }
 
