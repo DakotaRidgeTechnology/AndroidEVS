@@ -123,6 +123,7 @@ fun ControlScreen(
     adminOpen: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
     welcomeOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
     initialDeck: String? = null,
+    youTubeOpen: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
 ) {
     // The hub's admin page, full screen, behind its password.
     if (adminOpen.value) { AdminScreen(HubLocator.httpBase(state.hubUrl)) { adminOpen.value = false }; return }
@@ -145,6 +146,8 @@ fun ControlScreen(
     val deck = pickedDeck?.let { id -> state.presentations.firstOrNull { it.id == id } }
     val chosen = video?.let { "Video" to it.title } ?: playlist?.let { "Playlist" to it.title } ?: deck?.let { "Presentation" to it.name }
     val send = Sender(video?.source ?: playlist ?: deck?.let { MediaSource.Slide(it.id, 1) } ?: parsed, loop, actions)
+    // YouTube, full screen: send to the TVs tapped before opening it, a zone, or all.
+    if (youTubeOpen.value) { YouTubeBrowser(state, actions, selected, loop, onClose = { youTubeOpen.value = false }); return }
     // Back: first clears the selected screens, or leaves Edit layout; only then leaves the app.
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty() || editing.value) {
         if (selected.isNotEmpty()) selected = emptySet() else editing.value = false
@@ -152,7 +155,7 @@ fun ControlScreen(
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 20.dp).fillMaxSize()) {
-            Header(state, actions, editing, schedulesOpen, compact, scenesOpen, soundOpen, adminOpen, welcomeOpen) { selected = emptySet() }
+            Header(state, actions, editing, schedulesOpen, compact, scenesOpen, soundOpen, adminOpen, welcomeOpen, youTubeOpen) { selected = emptySet() }
             if (editing.value) {
                 EditBar(state, actions)
             } else {
@@ -247,7 +250,7 @@ private fun Header(
     state: ControlUiState, actions: ControlActions, editing: MutableState<Boolean>,
     schedulesOpen: MutableState<Boolean>, compact: MutableState<Boolean>,
     scenesOpen: MutableState<Boolean>, soundOpen: MutableState<Boolean>, adminOpen: MutableState<Boolean>,
-    welcomeOpen: MutableState<Boolean>, clearSelection: () -> Unit,
+    welcomeOpen: MutableState<Boolean>, youTubeOpen: MutableState<Boolean>, clearSelection: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (editing.value) "Edit layout" else "EVS Control", style = MaterialTheme.typography.headlineSmall)
@@ -258,6 +261,7 @@ private fun Header(
             Button(onClick = { editing.value = false }) { Text("Done") }
         } else {
             FilledTonalButton(onClick = { scenesOpen.value = true }) { Text("Scenes") }
+            TextButton(onClick = { youTubeOpen.value = true }) { Text("YouTube") }
             TextButton(onClick = { welcomeOpen.value = true }) { Text(if (state.welcomes.isEmpty()) "Welcome" else "Welcome (${state.welcomes.size})") }
             TextButton(onClick = { soundOpen.value = true }) { Text("Sound") }
             TextButton(onClick = { compact.value = !compact.value }) { Text(if (compact.value) "Large" else "Compact") }

@@ -283,6 +283,14 @@ through it, tap the screen (‹ Page 7 / 24 Page ›), use the ‹ › arrows on
 tile's long-press menu. Several screens showing the same presentation page together when
 they're all selected. Presentations, like videos, are only in the `--media` backups.
 
+**YouTube on the tablet:** *YouTube* at the top of the tablet opens YouTube's own site inside
+the app. Search and browse as usual; with a video open, the bar at the bottom sends it to the
+TVs tapped before opening it, a zone, or all TVs, and they play it in sync like a pasted link.
+Videos don't play on the tablet itself, and only YouTube opens there, so it's no way out of
+a pinned tablet. Some videos (mostly music from the big labels) only play on youtube.com: the
+TVs show YouTube's "unavailable" message for those. Google may refuse sign-in inside an app,
+so browse without signing in.
+
 **Streaming apps (Netflix, Prime Video, YouTube TV):** these play only in their own apps
 (their copy protection keeps them off the hub and out of HDMI capture cards), so a box can
 open them itself. Select screens on the tablet, then *Open app ▾*; the tile then says which

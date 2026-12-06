@@ -1,6 +1,7 @@
 package com.dakotaridge.evs.controller
 
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -211,4 +212,21 @@ class TabletScreenshots {
     @Test fun libraryWithPresentations() = screen("tablet-18-presentations", meeting, videos = true)
     @Test fun pagingAPresentation() = screen("tablet-19-paging", meeting, selected = setOf("conf"))
     @Test fun welcomeDialog() = screen("tablet-20-welcome", meeting, welcome = true)
+
+    // ---- YouTube in the app (the web page itself is drawn by a WebView, so a stand-in here) ----
+    @Test fun youTubeBrowser() {
+        compose.setContent {
+            EvsTheme {
+                YouTubeBrowser(meeting, noActions, selected = setOf("conf"), loop = false, onClose = {},
+                    initialVideo = MediaSource.YouTube("dQw4w9WgXcQ", "Modern farmhouse tour: open plan living and timber details"),
+                    page = { m ->
+                        androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color(0xFF181818)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            androidx.compose.material3.Text("YouTube's mobile site shows here", color = EvsColors.muted)
+                        }
+                    })
+            }
+        }
+        compose.waitForIdle()
+        captureScreenRoboImage("${System.getProperty("evs.screenshotDir")}/tablet-21-youtube.png")
+    }
 }
