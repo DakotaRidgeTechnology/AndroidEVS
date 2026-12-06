@@ -31,10 +31,11 @@ private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 const val GUEST_COOKIE = "evs_guest"
 
 @Serializable private data class JoinRequest(val code: String)
-@Serializable private data class ShareRequest(val zone: String? = null, val tv: String? = null, val link: String? = null)
+@Serializable private data class ShareRequest(val zone: String? = null, val tv: String? = null, val link: String? = null, val input: String? = null)
+@Serializable data class GuestInput(val id: String, val name: String)
 @Serializable data class GuestTv(val id: String, val name: String, val online: Boolean, val showing: String?)
 @Serializable data class GuestZone(val id: String, val name: String, val tvs: List<GuestTv>)
-@Serializable data class GuestScreens(val zones: List<GuestZone>, val screenShare: Boolean)
+@Serializable data class GuestScreens(val zones: List<GuestZone>, val screenShare: Boolean, val inputs: List<GuestInput> = emptyList())
 @Serializable private data class Reply(val ok: Boolean, val message: String? = null)
 
 /** What guests may upload, by Content-Type: file extension and largest size. */
@@ -58,7 +59,14 @@ internal object GuestUploads {
  * The guest page's API, under /guest/api: the only API reachable from the guest network.
  * Everything except /join needs the cookie that /join gives for the right code.
  */
-fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: Relay? = null) {
+fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: Relay? = null, hdmi: HdmiInputs? = null) {
+    // HDMI inputs the admin page lets guests use, and that are plugged in now.
+    suspend fun guestInputs(): List<GuestInput> {
+        val h = hdmi?.takeIf { it.available && relay != null } ?: return emptyList()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { h.cards() }
+            .filter { h.guestsAllowed(it.id) }.map { GuestInput(it.id, h.name(it.id)) }
+    }
+
     val uploads = File(mediaDir, "guest")
     val random = SecureRandom()
 
@@ -81,7 +89,7 @@ fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: 
         val zones = fleet.guestZones().map { (z, tvs) ->
             GuestZone(z.id, z.name, tvs.map { GuestTv(it.tvId, it.name, it.online, it.playback.source?.title) })
         }
-        val screens = GuestScreens(zones, screenShare = relay?.available() == true)
+        val screens = GuestScreens(zones, screenShare = relay?.available() == true, inputs = guestInputs())
         call.respondText(json.encodeToString(GuestScreens.serializer(), screens), ContentType.Application.Json)
     }
 
@@ -129,6 +137,21 @@ fun Route.guestRoutes(fleet: Fleet, access: GuestAccess, mediaDir: File, relay: 
         val source = ContentParser.parse(req.link ?: "")?.takeUnless { it is MediaSource.HubFile }
             ?: return@post call.reply(HttpStatusCode.BadRequest, "Paste a YouTube, video or web link (starting with https://)")
         call.send(fleet, target, source, loop = false)
+    }
+
+    // An HDMI input on the hub (a capture card), if the admin page allows guests to use it.
+    post("/guest/api/input") {
+        if (!call.isGuest(access)) return@post call.reply(HttpStatusCode.Unauthorized, "Type the code shown on the screen")
+        val req = runCatching { json.decodeFromString(ShareRequest.serializer(), call.receiveText()) }.getOrNull()
+            ?: return@post call.reply(HttpStatusCode.BadRequest, "Bad request")
+        val target = fleet.guestTarget(req.zone, req.tv) ?: return@post call.reply(HttpStatusCode.Forbidden, "Guests can't share to that screen")
+        val input = guestInputs().firstOrNull { it.id == req.input }
+            ?: return@post call.reply(HttpStatusCode.Forbidden, "That input isn't available")
+        val source = MediaSource.LiveStream(input.id, relay!!.playPort, input.name)
+        val error = fleet.handleControl(Message.SendContent(target, source, synced = false))
+        if (error != null) return@post call.reply(HttpStatusCode.Conflict, if ("online" in error) "That screen is off or offline right now" else error)
+        log.info("Guest {} put {} on {}", call.request.origin.remoteHost, input.name, target)
+        call.reply(HttpStatusCode.OK, null)
     }
 
     // Upload: PUT the raw file with its Content-Type; ?zone= or ?tv=, &name= the file name.

@@ -39,7 +39,10 @@ class GuestShareTest {
     private val guestBase = "http://localhost:8443"
 
     /** Hub with three TVs: two in Perimeter, one at the front desk (guests off by default). */
-    private fun ApplicationTestBuilder.hub(access: GuestAccess, media: File = Files.createTempDirectory("media").toFile()): Map<String, Tv> {
+    private fun ApplicationTestBuilder.hub(
+        access: GuestAccess, media: File = Files.createTempDirectory("media").toFile(),
+        hdmi: HdmiInputs? = null, relay: Relay? = null,
+    ): Map<String, Tv> {
         engine {
             connector { port = 8080; host = "localhost" }
             connector { port = 8443; host = "localhost" }
@@ -50,7 +53,7 @@ class GuestShareTest {
         fleet.handleControl(Message.AssignTv("p1", "Perimeter 1", Zones.PERIMETER))
         fleet.handleControl(Message.AssignTv("p2", "Perimeter 2", Zones.PERIMETER))
         fleet.handleControl(Message.AssignTv("fd", "Front desk", Zones.FRONT_DESK))
-        application { hubModule(fleet, media, guestPort = 8443, publicHost = "connect.example.test", guests = access) }
+        application { hubModule(fleet, media, guestPort = 8443, publicHost = "connect.example.test", guests = access, relay = relay, hdmi = hdmi) }
         return tvs
     }
 
@@ -163,5 +166,44 @@ class GuestShareTest {
         day = day.plusDays(1)
         assertTrue(!a.isValid(token))
         assertNotEquals(before, a.code)
+    }
+
+    /** A /sys with one USB capture card. */
+    private fun oneCard(): File {
+        val sys = Files.createTempDirectory("sys").toFile()
+        val dev = File(sys, "devices/pci0000:00/usb2/2-1/2-1:1.0").apply { mkdirs() }
+        val node = File(sys, "class/video4linux/video0").apply { mkdirs() }
+        File(node, "index").writeText("0\n"); File(node, "name").writeText("Cam Link 4K\n")
+        Files.createSymbolicLink(File(node, "device").toPath(), dev.toPath())
+        return sys
+    }
+
+    @Test
+    fun guestsSeeOnlyTheHdmiInputsTheAdminAllows() = testApplication {
+        val access = GuestAccess()
+        val data = Files.createTempDirectory("data").toFile()
+        val hdmi = HdmiInputs(sysfs = oneCard(), namesFile = File(data, "hdmi-names.json"), gst = "/bin/true")
+        hdmi.rename("hdmi-1", "Conference PC")
+        val tvs = hub(access, hdmi = hdmi, relay = Relay(api = "http://127.0.0.1:1", whip = "http://127.0.0.1:1"))
+        val c = cookie(access)
+        suspend fun screens() = client.get("$guestBase/guest/api/screens") { header(HttpHeaders.Cookie, c) }.bodyAsText()
+        suspend fun show(input: String, zone: String) = client.post("$guestBase/guest/api/input") {
+            header(HttpHeaders.Cookie, c); contentType(ContentType.Application.Json)
+            setBody("""{"zone":"$zone","input":"$input"}""")
+        }
+
+        assertTrue("Conference PC" !in screens())                          // not allowed yet
+        assertEquals(HttpStatusCode.Forbidden, show("hdmi-1", Zones.PERIMETER).status)
+
+        hdmi.setGuests("hdmi-1", true)
+        assertTrue("Conference PC" in screens())
+        assertEquals(HttpStatusCode.OK, show("hdmi-1", Zones.PERIMETER).status)
+        val src = assertIs<MediaSource.LiveStream>(tvs.getValue("p1").last<Message.Play>()!!.source)
+        assertEquals("hdmi-1", src.path); assertEquals("Conference PC", src.title)
+        assertNull(tvs.getValue("fd").last<Message.Play>())                // front desk isn't open to guests
+        assertEquals(HttpStatusCode.Forbidden, show("hdmi-1", Zones.FRONT_DESK).status)
+        assertEquals(HttpStatusCode.Forbidden, show("hdmi-2", Zones.PERIMETER).status)  // no such card
+
+        assertTrue(HdmiInputs(sysfs = oneCard(), namesFile = File(data, "hdmi-names.json")).guestsAllowed("hdmi-1")) // kept
     }
 }

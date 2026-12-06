@@ -98,7 +98,7 @@
     AV-over-network bridges). Each screen in the zone plays the same stream, in step, with its sound. From the tablet:
     type <code>hdmi</code> or <code>hdmi 2</code>.</p>
     <table>
-      <thead><tr><th></th><th>Name</th><th>Card</th><th>Showing on</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Name</th><th>Card</th><th>Showing on</th><th title="Guests can put this input on the screens of zones open to guests, from the guest page">Guests</th><th></th></tr></thead>
       <tbody id="hdmiRows"></tbody>
     </table>
   </div>
@@ -350,10 +350,18 @@
           h("td", {}, [name]),
           h("td", { class: "dim", text: i.product + (i.sound ? " · sound" : " · no sound") + (state ? " · " + state : "") }),
           h("td", { class: "dim", text: i.showingOn.length ? i.showingOn.join(", ") : "–" }),
+          h("td", {}, [guestToggle(i)]),
           h("td", {}, [actions]),
         ]));
       });
     }).catch(function () {});
+  }
+
+  function guestToggle(i) {
+    var box = h("input", { type: "checkbox", title: "Show this input on the guest page" });
+    box.checked = !!i.guests;
+    box.onchange = function () { api("POST", "hdmi/guests", { id: i.id, on: box.checked }).then(done(box.checked ? "Guests can use " + i.name : "Hidden from guests")); };
+    return h("label", { class: "row", style: "gap:.3rem" }, [box, h("span", { class: "dim", text: "on guest page" })]);
   }
 
   function drawTvs() {

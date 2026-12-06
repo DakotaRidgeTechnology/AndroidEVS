@@ -64,6 +64,10 @@
     <input id="link" type="url" placeholder="Paste a YouTube, video or web link" autocomplete="off">
     <div class="row"><button id="linkBtn">Show link</button></div>
   </div>
+  <div id="inputsCard" class="card hidden">
+    <p style="margin:0 0 .6rem">Show a connected device (HDMI):</p>
+    <div id="inputs" class="row" style="flex-wrap:wrap"></div>
+  </div>
   <div class="card">
     <button id="screenBtn" class="secondary" style="width:100%">Share my screen</button>
     <p id="screenNote"><small></small></p>
@@ -97,6 +101,7 @@
       show("share");
       draw(r.zones || []);
       screenButton(r.screenShare);
+      drawInputs(r.inputs || []);
     }).catch(function () { show("join"); });
   }
 
@@ -142,6 +147,20 @@
     });
   };
   el("code").addEventListener("keydown", function (e) { if (e.key === "Enter") el("joinBtn").click(); });
+
+  // HDMI inputs on the hub that the admin lets guests use.
+  function drawInputs(inputs) {
+    var box = el("inputs"); box.textContent = "";
+    el("inputsCard").classList.toggle("hidden", !inputs.length);
+    inputs.forEach(function (i) {
+      var b = document.createElement("button"); b.className = "secondary"; b.textContent = i.name;
+      b.onclick = function () {
+        var body = { input: i.id }; if (target.tv) body.tv = target.tv; else body.zone = target.zone;
+        api("POST", "input", JSON.stringify(body), { "Content-Type": "application/json" }).then(function (r) { result(r, i.name + " is on the screens"); });
+      };
+      box.appendChild(b);
+    });
+  }
 
   el("linkBtn").onclick = function () {
     var link = el("link").value.trim();

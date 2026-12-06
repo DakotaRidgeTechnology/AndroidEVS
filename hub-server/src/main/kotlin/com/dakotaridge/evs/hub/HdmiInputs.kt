@@ -22,6 +22,8 @@ import java.io.File
 class HdmiInputs(
     private val sysfs: File = File("/sys"),
     private val namesFile: File? = null,
+    /** Which inputs guests may put on their screens (guest page); none until allowed. */
+    private val guestsFile: File? = namesFile?.let { File(it.parentFile, "hdmi-guests.json") },
     private val gst: String = "gst-launch-1.0",
     private val rtsp: String = "rtsp://127.0.0.1:8554",
     /** Encoder settings; x264 by default (any CPU). */
@@ -40,7 +42,7 @@ class HdmiInputs(
     @Serializable
     data class View(
         val id: String, val name: String, val device: String, val product: String, val sound: Boolean,
-        val running: Boolean, val live: Boolean, val showingOn: List<String>,
+        val running: Boolean, val live: Boolean, val showingOn: List<String>, val guests: Boolean = false,
     )
 
     /** Is GStreamer installed? */
@@ -96,6 +98,21 @@ class HdmiInputs(
         val n = name.trim().take(40)
         if (n.isEmpty() || n == "HDMI " + id.removePrefix("hdmi-")) names -= id else names[id] = n
         namesFile?.let { f -> f.parentFile.mkdirs(); f.writeText(Json.encodeToString(NAMES, names)) }
+    }
+
+    // ---- guests ----
+
+    private val guestIds: MutableSet<String> = guestsFile?.takeIf { it.exists() }?.let {
+        runCatching { Json.decodeFromString(IDS, it.readText()).toMutableSet() }.getOrNull()
+    } ?: mutableSetOf()
+
+    @Synchronized
+    fun guestsAllowed(id: String): Boolean = id in guestIds
+
+    @Synchronized
+    fun setGuests(id: String, on: Boolean) {
+        if (on) guestIds += id else guestIds -= id
+        guestsFile?.let { f -> f.parentFile.mkdirs(); f.writeText(Json.encodeToString(IDS, guestIds.sorted())) }
     }
 
     // ---- running ----
@@ -174,6 +191,7 @@ class HdmiInputs(
 
     companion object {
         private val NAMES = MapSerializer(String.serializer(), String.serializer())
+        private val IDS = kotlinx.serialization.builtins.ListSerializer(String.serializer())
         fun isInput(path: String) = path.matches(Regex("hdmi-\\d+"))
     }
 }

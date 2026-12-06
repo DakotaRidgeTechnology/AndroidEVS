@@ -197,7 +197,7 @@ fun Application.hubModule(
                 return@post call.respondText("zone: ${fleet.zones.joinToString { it.id }}", status = HttpStatusCode.NotFound)
             call.respondText("guests ${if (on) "on" else "off"}")
         }
-        guestRoutes(fleet, guests, mediaDir, relay)
+        guestRoutes(fleet, guests, mediaDir, relay, hdmi)
         admin?.let { adminRoutes(it, fleet, standby, guests, publicHost, guestPort != null, relay, airplay, hdmi) }
         webSocket("/ws") { handleSession(fleet) }
     }

@@ -47,7 +47,7 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class PowerReq(val zone: String? = null, val tv: String? = null, val on: Boolean)
 @Serializable private data class ProvisionReq(val ids: List<String>)
 @Serializable private data class TokenReq(val token: String = "")
-@Serializable private data class HdmiReq(val id: String, val zone: String? = null, val name: String? = null)
+@Serializable private data class HdmiReq(val id: String, val zone: String? = null, val name: String? = null, val on: Boolean? = null)
 @Serializable data class HdmiList(val available: Boolean, val inputs: List<HdmiInputs.View>)
 @Serializable private data class AReply(val ok: Boolean, val message: String? = null)
 
@@ -247,7 +247,7 @@ fun Route.adminRoutes(
         call.json(HdmiList.serializer(), HdmiList(true, cards.map { c ->
             HdmiInputs.View(
                 id = c.id, name = h.name(c.id), device = c.device, product = c.product, sound = c.alsa != null,
-                running = h.isRunning(c.id), live = relay?.isLive(c.id) == true,
+                running = h.isRunning(c.id), live = relay?.isLive(c.id) == true, guests = h.guestsAllowed(c.id),
                 showingOn = tvs.filter { (it.playback.source as? com.dakotaridge.evs.protocol.MediaSource.LiveStream)?.path == c.id }.map { it.name },
             )
         }))
@@ -265,6 +265,13 @@ fun Route.adminRoutes(
         if (!call.allowed()) return@post call.refuse()
         val r = call.body(HdmiReq.serializer()) ?: return@post call.no("Bad request")
         fleet.stopLive(r.id); call.ok()
+    }
+    post("/admin/api/hdmi/guests") {
+        if (!call.allowed()) return@post call.refuse()
+        val h = hdmi ?: return@post call.no("HDMI inputs are off on this hub")
+        val r = call.body(HdmiReq.serializer()) ?: return@post call.no("Bad request")
+        if (!HdmiInputs.isInput(r.id)) return@post call.no("No such input")
+        h.setGuests(r.id, r.on == true); call.ok()
     }
     post("/admin/api/hdmi/name") {
         if (!call.allowed()) return@post call.refuse()

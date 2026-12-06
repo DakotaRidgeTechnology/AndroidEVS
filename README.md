@@ -135,6 +135,8 @@ as transmitter at the device, one as receiver at the hub).
   sends it through the relay, like AirPlay: every screen in the zone plays the same stream,
   in step, a few tenths of a second behind the source. 1080p30 at 6 Mbit/s
   (`EVS_HDMI_BITRATE` in `/etc/evs/hub.env` to change; `EVS_HDMI=off` to turn inputs off).
+* **Guests:** tick *Guests* next to an input on the admin page and it appears on the guest
+  page as a button ("Show a connected device"), for the zones open to guests. Off by default.
 * A card's pipeline runs only while a screen shows it, and stops 10 s after.
 * Copy-protected video (HDCP: cable boxes, Blu-ray, Netflix and the like on a streaming
   stick) can't be captured: the card shows black or an error. Laptops, PCs and cameras are fine.
