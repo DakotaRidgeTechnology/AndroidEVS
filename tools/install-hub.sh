@@ -121,14 +121,18 @@ sudo -u "$builder" -H bash -c "cd '$REPO' && ./gradlew -q :hub-server:installDis
 rm -rf /opt/evs-hub.new
 cp -r "$REPO/hub-server/build/install/hub-server" /opt/evs-hub.new
 install -m 755 "$REPO/tools/hub-cert.sh" "$REPO/tools/dns-record.py" \
-  "$REPO/tools/hub-backup.sh" "$REPO/tools/hub-restore.sh" "$REPO/tools/hub-update.sh" /opt/evs-hub.new/
+  "$REPO/tools/hub-backup.sh" "$REPO/tools/hub-restore.sh" "$REPO/tools/hub-update.sh" \
+  "$REPO/tools/hub-rollback.sh" /opt/evs-hub.new/
 install -d /opt/evs-hub.new/tools/debloat
 install -m 755 "$REPO/tools/provision-tv.sh" /opt/evs-hub.new/tools/
 install -m 644 "$REPO"/tools/debloat/*.txt /opt/evs-hub.new/tools/debloat/
 sudo -u "$builder" git -C "$REPO" describe --always --dirty --tags > /opt/evs-hub.new/VERSION 2>/dev/null || echo unknown > /opt/evs-hub.new/VERSION
 # For "Update the hub" on the admin page: what this is, and where to update it from.
 sudo -u "$builder" git -C "$REPO" rev-parse HEAD > /opt/evs-hub.new/COMMIT 2>/dev/null || rm -f /opt/evs-hub.new/COMMIT
-sudo -u "$builder" git -C "$REPO" rev-parse --abbrev-ref HEAD > /opt/evs-hub.new/BRANCH 2>/dev/null || rm -f /opt/evs-hub.new/BRANCH
+# (During a rollback the checkout is on a past commit: the branch it came from.)
+branch="$(sudo -u "$builder" git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+[ "$branch" = HEAD ] && branch="$(sudo -u "$builder" git -C "$REPO" config --get evs.rollbackBranch || true)"
+if [ -n "$branch" ] && [ "$branch" != HEAD ]; then echo "$branch" > /opt/evs-hub.new/BRANCH; else rm -f /opt/evs-hub.new/BRANCH; fi
 write_update_env() { printf 'REPO=%q\nOWNER=%q\n' "$REPO" "$builder" > /etc/evs/update.env; }
 write_update_env
 rm -rf /opt/evs-hub.old; [ -d /opt/evs-hub ] && mv /opt/evs-hub /opt/evs-hub.old

@@ -25,6 +25,12 @@ main() {
   local rc
   {
     echo "== $(date '+%F %T')  updating from $REPO"
+    # After hub-rollback.sh: back on the branch it was on, then the newest.
+    local branch; branch="$(sudo -u "$OWNER" -H git -C "$REPO" config --get evs.rollbackBranch || true)"
+    if [ -n "$branch" ]; then
+      echo "== leaving the rollback, back to $branch"
+      sudo -u "$OWNER" -H git -C "$REPO" checkout -q "$branch" && sudo -u "$OWNER" -H git -C "$REPO" config --unset evs.rollbackBranch
+    fi
     sudo -u "$OWNER" -H git -C "$REPO" pull --ff-only \
       && SUDO_USER="$OWNER" "$REPO/tools/install-hub.sh"
   } > "$log" 2>&1

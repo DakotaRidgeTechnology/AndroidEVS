@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Backs up the hub to one file: settings, DNS access, certificate, TV names, zones,
 # schedules, the standby screen, and the adb key the TVs trust (so a new hub can
-# re-provision them from the admin page). With --media, the video library too.
+# re-provision them from the admin page). With --apps, the TV and tablet apps the hub
+# installs (to go back to them later); with --media, those and the video library too.
 # evs-backup.timer runs it nightly (without media) and keeps the newest 14.
 #
 #   sudo /opt/evs-hub/hub-backup.sh                 settings and data (small)
+#   sudo /opt/evs-hub/hub-backup.sh --apps          also the apps: a restore point to come back to
 #   sudo /opt/evs-hub/hub-backup.sh --media         everything, e.g. to move to new hardware
 #   sudo /opt/evs-hub/hub-backup.sh --to /mnt/nas   somewhere else than EVS_BACKUP_DIR
 #
@@ -12,12 +14,13 @@
 # The file holds the DNS API key and the certificate's private key: keep it private.
 set -euo pipefail
 ROOT="${EVS_ROOT:-}"          # for testing: operate under another root
-media="" dest=""
+media="" apps="" dest=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --media) media=1; shift ;;
+    --media) media=1; apps=1; shift ;;
+    --apps) apps=1; shift ;;
     --to) dest="$2"; shift 2 ;;
-    *) sed -n '2,13p' "$0"; exit 2 ;;
+    *) sed -n '2,14p' "$0"; exit 2 ;;
   esac
 done
 
@@ -32,10 +35,11 @@ parts=(etc/evs var/lib/evs/data)
 [ -d "$ROOT/var/lib/evs/acme" ] && parts+=(var/lib/evs/acme)
 [ -f "$ROOT/var/lib/evs/.android/adbkey" ] && parts+=(var/lib/evs/.android)
 [ -n "$media" ] && parts+=(var/lib/evs/media)
+[ -n "$apps" ] && [ -d "$ROOT/var/lib/evs/apps" ] && parts+=(var/lib/evs/apps)
 
 umask 077
 mkdir -p "$dest"
-kind="$([ -n "$media" ] && echo full || echo config)"
+kind="$(if [ -n "$media" ]; then echo full; elif [ -n "$apps" ]; then echo apps; else echo config; fi)"
 file="$dest/evs-backup-$(hostname -s)-$(date +%Y%m%d-%H%M%S)-$kind.tar.gz"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" "$file.part"' EXIT
 
@@ -45,6 +49,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" "$file.part"' EXIT
   echo "created=$(date -Is)"
   echo "host=$(hostname)"
   echo "media=$([ -n "$media" ] && echo yes || echo no)"
+  echo "apps=$([ -n "$apps" ] && echo yes || echo no)"
   echo "hub_version=$(cat "$ROOT/opt/evs-hub/VERSION" 2>/dev/null || echo unknown)"
 } > "$tmp/EVS-BACKUP"
 

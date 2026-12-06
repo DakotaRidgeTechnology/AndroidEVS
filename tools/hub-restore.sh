@@ -29,7 +29,7 @@ if has_systemd; then systemctl stop "$SERVICE" 2>/dev/null || true; fi
 stamp="$(date +%Y%m%d-%H%M%S)"
 aside="$ROOT/var/lib/evs/before-restore-$stamp"
 mkdir -p "$aside"
-for p in etc/evs var/lib/evs/data var/lib/evs/acme var/lib/evs/.android; do
+for p in etc/evs var/lib/evs/data var/lib/evs/acme var/lib/evs/.android var/lib/evs/apps; do
   [ -e "$ROOT/$p" ] && grep -q "^$p/" <<<"$list" && mkdir -p "$aside/$(dirname "$p")" && mv "$ROOT/$p" "$aside/$p"
 done
 if grep -q "^var/lib/evs/media/" <<<"$list" && [ -d "$ROOT/var/lib/evs/media" ]; then
@@ -47,6 +47,7 @@ mkdir -p "$ROOT/var/lib/evs/media"
 grp="$OWNER"; getent group "$grp" >/dev/null || grp="$(id -gn)"
 id "$OWNER" >/dev/null 2>&1 || OWNER="$(id -un)"
 chown -R "$OWNER:$grp" "$ROOT/var/lib/evs/data" "$ROOT/var/lib/evs/media"
+[ -d "$ROOT/var/lib/evs/apps" ] && chown -R "$OWNER:$grp" "$ROOT/var/lib/evs/apps"
 chown root:root "$ROOT/etc/evs" 2>/dev/null || true
 chmod 755 "$ROOT/etc/evs"; chmod 644 "$ROOT/etc/evs/hub.env"
 [ -f "$ROOT/etc/evs/dns.env" ] && chmod 600 "$ROOT/etc/evs/dns.env"
