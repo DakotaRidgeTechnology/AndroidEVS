@@ -29,6 +29,8 @@ class AirPlay(
      * an iPhone that paired before tries its old pairing, fails quietly and gives up.
      */
     private val keyDir: File? = null,
+    /** More UxPlay options, at the end (EVS_UXPLAY_ARGS; e.g. "-d 1" for its detailed log). */
+    private val extraArgs: List<String> = emptyList(),
 ) {
     private val log = LoggerFactory.getLogger("evs-airplay")
 
@@ -80,7 +82,7 @@ class AirPlay(
         "-vs", "identity ! videoconvert ! intervideosink channel=${spec.path} sync=false " +
             "intervideosrc channel=${spec.path} timeout=$STILL_NS ! video/x-raw,framerate=${encoder.fps}/1 ! videoconvert ! ${encoder.x264()} ! tee name=relay " +
             "! queue ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0 relay. ! queue ! fakesink",
-    ) + soundArgs(spec)
+    ) + soundArgs(spec) + extraArgs
 
     /**
      * The sound: UxPlay decodes it, then hands it to this "audio sink", adding "sync=..."

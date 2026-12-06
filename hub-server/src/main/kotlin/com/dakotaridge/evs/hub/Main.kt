@@ -76,7 +76,8 @@ fun main() {
         val airplay = if (System.getenv("EVS_AIRPLAY") == "off" || relay == null) null
             else AirPlay(binary = System.getenv("EVS_UXPLAY") ?: "uxplay", basePort = System.getenv("EVS_AIRPLAY_PORT")?.toIntOrNull() ?: 7000,
                 encoder = LiveEncoder.fromEnv(), sound = System.getenv("EVS_AIRPLAY_SOUND") != "off",
-                keyDir = File(dataDir, "airplay"))
+                keyDir = File(dataDir, "airplay"),
+                extraArgs = System.getenv("EVS_UXPLAY_ARGS").orEmpty().split(' ').filter { it.isNotBlank() })
         // HDMI inputs: USB capture cards on the hub, through the relay; EVS_HDMI=off to leave them out.
         val hdmi = if (System.getenv("EVS_HDMI") == "off" || relay == null) null
             else HdmiInputs(namesFile = File(dataDir, "hdmi-names.json"),
