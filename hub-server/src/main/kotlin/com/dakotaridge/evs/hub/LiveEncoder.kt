@@ -11,7 +11,7 @@ package com.dakotaridge.evs.hub
 data class LiveEncoder(val bitrateKbps: Int = 10_000, val preset: String = "veryfast", val fps: Int = 30) {
     /** The x264 part of a GStreamer pipeline, from raw video to H.264 for the relay. */
     fun x264(): String =
-        "x264enc tune=zerolatency speed-preset=$preset bitrate=$bitrateKbps vbv-buf-capacity=1000 key-int-max=${fps * 2} " +
+        "x264enc tune=zerolatency speed-preset=$preset bitrate=$bitrateKbps vbv-buf-capacity=300 key-int-max=${fps * 2} " +
             "! video/x-h264,profile=constrained-baseline"
 
     companion object {

@@ -23,6 +23,9 @@ var CONFIG = /*CONFIG*/{"whep":"http://127.0.0.1:8889/test/whep"}/*END*/;
 
 var video = document.getElementById("v"), msg = document.getElementById("msg");
 var pc = null, session = null, retry = null, last = null;
+// Over TCP first: nothing is lost, so the picture never smears (the hub's encoder sends a
+// keyframe as one burst, which UDP drops on the way). If TCP doesn't connect, UDP next time.
+var tcp = true, viaTcp = null;
 
 function say(t) { msg.textContent = t || ""; }
 
@@ -36,9 +39,32 @@ function stop() {
   if (session) { fetch(session, { method: "DELETE" }).catch(function () {}); session = null; }
 }
 
+// Keep only the relay's TCP candidates (if it offers any).
+function tcpOnly(sdp) {
+  var lines = sdp.split("\r\n");
+  if (!lines.some(function (l) { return /^a=candidate:\S+ \d+ tcp /i.test(l); })) return sdp;
+  return lines.filter(function (l) { return !/^a=candidate:\S+ \d+ udp /i.test(l); }).join("\r\n");
+}
+
+// Play the sound on its own, not lip-synced: the browser would otherwise hold the picture
+// back to match the sound, and a capture card's sound can run seconds late.
+function soundApart(sdp) {
+  var audio = false;
+  return sdp.split("\r\n").map(function (l) {
+    if (l.indexOf("m=") === 0) audio = l.indexOf("m=audio") === 0;
+    if (!audio) return l;
+    return l.replace(/^(a=(?:ssrc:\d+ )?msid:)(\S+)/, "$1$2-sound").replace(/^(a=ssrc:\d+ mslabel:)(\S+)/, "$1$2-sound");
+  }).join("\r\n");
+}
+
 function start() {
   stop();
-  var p = pc = new RTCPeerConnection();
+  var p = pc = new RTCPeerConnection(), useTcp = tcp, answered = false;
+  viaTcp = null;
+  // The relay answered but no connection after 8 s: try the other way.
+  setTimeout(function () {
+    if (p === pc && answered && p.connectionState !== "connected") { tcp = !useTcp; say("Reconnecting…"); start(); }
+  }, 8000);
   p.addTransceiver("video", { direction: "recvonly" });
   p.addTransceiver("audio", { direction: "recvonly" });
   p.ontrack = function (e) {
@@ -50,7 +76,7 @@ function start() {
   };
   p.onconnectionstatechange = function () {
     if (p !== pc) return;
-    if (p.connectionState === "connected") say("");
+    if (p.connectionState === "connected") { say(""); viaTcp = useTcp; }
     if (p.connectionState === "failed" || p.connectionState === "closed") { say("Reconnecting…"); schedule(1000); }
     if (p.connectionState === "disconnected") schedule(3000);
   };
@@ -70,7 +96,8 @@ function start() {
     return r.text();
   }).then(function (sdp) {
     if (p !== pc) return;
-    return p.setRemoteDescription({ type: "answer", sdp: sdp });
+    answered = true;
+    return p.setRemoteDescription({ type: "answer", sdp: soundApart(useTcp ? tcpOnly(sdp) : sdp) });
   }).catch(function (e) {
     if (p !== pc) return;
     say(e.message === "not live yet" ? "Waiting for the picture…" : "Reconnecting…");
@@ -103,6 +130,7 @@ function report() {
       (kbps / 1000).toFixed(1) + " Mbit/s",
       "drawn " + Math.round(r.width * dpr) + "x" + Math.round(r.height * dpr) + " on " + Math.round(screen.width * (window.devicePixelRatio || 1)) + "x" + Math.round(screen.height * (window.devicePixelRatio || 1)),
       "buffer " + Math.round(buffer) + " ms",
+      viaTcp ? "TCP" : "UDP",
     ];
     if (v.decoderImplementation) parts.push("decoder " + v.decoderImplementation);
     if (lost > 0) parts.push(lost + " packets lost");
