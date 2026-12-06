@@ -22,14 +22,25 @@ class AirPlayTest {
         val cmd = a.command(specs[1])
         assertEquals("Conference room", cmd[cmd.indexOf("-n") + 1])
         assertEquals("4821", cmd[cmd.indexOf("-pin") + 1])
-        assertEquals(AirPlay.macFor("conference_room"), cmd[cmd.indexOf("-m") + 1])
-        assertTrue(Regex("02(:[0-9a-f]{2}){5}").matches(AirPlay.macFor("x")))
+        assertEquals(AirPlay.macFor("conference_room", "4821"), cmd[cmd.indexOf("-m") + 1])
+        assertTrue(Regex("02(:[0-9a-f]{2}){5}").matches(AirPlay.macFor("x", "1234")))
+        assertTrue(AirPlay.macFor("x", "1234") != AirPlay.macFor("x", "5678"), "a new code: a new receiver to the phones")
         val sink = cmd[cmd.indexOf("-vs") + 1]
         assertTrue("rtsp://127.0.0.1:8554/airplay-conference_room" in sink, sink)
         assertTrue(sink.startsWith("identity !"), "UxPlay puts name= after the first word")
         assertTrue(sink.endsWith("! fakesink"), "and sync= after the last, which must be a real sink")
         assertEquals("no", cmd[cmd.indexOf("-vsync") + 1], "frames not held back for the sound's timing")
         assertTrue("intervideosrc channel=airplay-conference_room timeout=86400000000000 ! video/x-raw,framerate=30/1" in sink, "re-timed: UxPlay's frames have no timestamps")
+    }
+
+    @Test
+    fun eachReceiverKeepsItsKeyAndPairedPhonesAcrossRestarts() {
+        val dir = Files.createTempDirectory("keys").toFile()
+        val a = AirPlay(keyDir = dir)
+        val cmd = a.command(a.specs(listOf("perimeter" to "Perimeter"), "4821").single())
+        assertEquals(File(dir, "airplay-perimeter.pem").path, cmd[cmd.indexOf("-key") + 1])
+        assertEquals(File(dir, "airplay-perimeter.register").path, cmd[cmd.indexOf("-reg") + 1])
+        assertEquals(cmd[cmd.indexOf("-key") + 1], a.command(a.specs(listOf("perimeter" to "Perimeter"), "1111").single()).let { it[it.indexOf("-key") + 1] })
     }
 
     @Test

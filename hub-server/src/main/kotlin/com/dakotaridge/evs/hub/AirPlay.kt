@@ -23,6 +23,12 @@ class AirPlay(
     private val encoder: LiveEncoder = LiveEncoder(),
     /** Send the phone's sound to the screens too. */
     private val sound: Boolean = true,
+    /**
+     * Where each receiver keeps its private key and the phones that entered its code. Kept,
+     * a phone's pairing survives restarts; with a new key at every start (UxPlay's default),
+     * an iPhone that paired before tries its old pairing, fails quietly and gives up.
+     */
+    private val keyDir: File? = null,
 ) {
     private val log = LoggerFactory.getLogger("evs-airplay")
 
@@ -53,7 +59,10 @@ class AirPlay(
         "-n", spec.name, "-nh",                       // shown on the phone as the zone's name
         "-pin", spec.code,                            // the code on the screens
         "-p", spec.port.toString(),
-        "-m", macFor(spec.zoneId),                    // stable, so phones remember the receiver
+        // The receiver's identity: stable through restarts, so phones keep their pairing, and
+        // new with each code, so a new code is asked for again (as a new receiver, same name).
+        "-m", macFor(spec.zoneId, spec.code),
+    ) + pairingArgs(spec) + listOf(
         "-fps", "30",
         "-reset", "2",                                // a phone that vanishes frees the screens in ~6 s
         "-nohold",                                    // a new guest takes over from the last one
@@ -78,6 +87,13 @@ class AirPlay(
      * after the last word. Opus for WebRTC, to its own relay path, with the same tee and
      * fakesink as the video. The screens play it as it arrives. Or no sound at all ("-a").
      */
+    private fun pairingArgs(spec: Spec): List<String> {
+        val dir = keyDir ?: return emptyList()
+        dir.mkdirs()
+        val name = pathFor(spec.zoneId)
+        return listOf("-key", File(dir, "$name.pem").path, "-reg", File(dir, "$name.register").path)
+    }
+
     private fun soundArgs(spec: Spec): List<String> =
         if (spec.soundPath == null) listOf("-a")
         else listOf("-as", "audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=128000 " +
@@ -155,8 +171,8 @@ class AirPlay(
         fun pathFor(zoneId: String) = "airplay-" + zoneId.lowercase().replace(Regex("[^a-z0-9_-]"), "-")
 
         /** A locally administered MAC address derived from the zone id. */
-        fun macFor(zoneId: String): String {
-            val h = MessageDigest.getInstance("SHA-256").digest(zoneId.toByteArray())
+        fun macFor(zoneId: String, code: String): String {
+            val h = MessageDigest.getInstance("SHA-256").digest("$zoneId:$code".toByteArray())
             return (listOf(0x02) + (0 until 5).map { h[it].toInt() and 0xff }).joinToString(":") { "%02x".format(it) }
         }
     }
