@@ -53,11 +53,12 @@ class AirPlay(
         "-reset", "2",                                // a phone that vanishes frees the screens in ~6 s
         "-nohold",                                    // a new guest takes over from the last one
         // UxPlay decodes and scales the phone's video, then hands it to this "video sink".
-        // It inserts "name=video_sink sync=..." after the first word, so that word must be
-        // an element with a sync property: identity. Then re-encode for the relay (WebRTC
-        // players want constrained-baseline H.264).
+        // It puts "name=video_sink" after the first word and "sync=..." after the last, so:
+        // identity first; re-encode for the relay (WebRTC players want constrained-baseline
+        // H.264); a tee to the relay, ending in a fakesink, which takes "sync".
         "-vs", "identity ! videoconvert ! x264enc tune=zerolatency speed-preset=ultrafast bitrate=6000 key-int-max=60 " +
-            "! video/x-h264,profile=constrained-baseline ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0",
+            "! video/x-h264,profile=constrained-baseline ! tee name=relay " +
+            "! queue ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0 relay. ! queue ! fakesink",
     )
 
     /** Start, restart (name, code or port changed) and stop receivers to match [wanted]. */

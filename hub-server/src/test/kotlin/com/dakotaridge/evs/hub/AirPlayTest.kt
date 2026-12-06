@@ -26,7 +26,8 @@ class AirPlayTest {
         assertTrue(Regex("02(:[0-9a-f]{2}){5}").matches(AirPlay.macFor("x")))
         val sink = cmd[cmd.indexOf("-vs") + 1]
         assertTrue("rtsp://127.0.0.1:8554/airplay-conference_room" in sink, sink)
-        assertTrue(sink.startsWith("identity !"), "UxPlay puts name= and sync= after the first word: it must take sync")
+        assertTrue(sink.startsWith("identity !"), "UxPlay puts name= after the first word")
+        assertTrue(sink.endsWith("! fakesink"), "and sync= after the last, which must be a real sink")
     }
 
     @Test
