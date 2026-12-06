@@ -44,7 +44,7 @@ class ScreenShareTest {
     private val port = ServerSocket(0).use { it.localPort }
     private val fakeRelay: EmbeddedServer<*, *> = embeddedServer(Netty, port = port, host = "127.0.0.1") {
         routing {
-            get("/v3/paths/list") { call.respondText("""{"items":[]}""") }
+            get("/v3/paths/list") { call.respondText("{\"items\":[" + live.joinToString(",") { "{\"name\":\"$it\",\"ready\":true}" } + "]}") }
             get("/v3/paths/get/{p}") {
                 val p = call.parameters["p"]!!
                 if (p in live) call.respondText("""{"name":"$p","ready": true}""") else call.respondText("{}", status = HttpStatusCode.NotFound)
@@ -67,7 +67,7 @@ class ScreenShareTest {
 
     @Test
     fun guestScreenGoesToTheZoneAndEndsWhenTheyStop() = testApplication {
-        val relay = Relay(api = "http://127.0.0.1:$port", whip = "http://127.0.0.1:$port")
+        val relay = Relay(api = "http://127.0.0.1:$port", whip = "http://127.0.0.1:$port", liveCacheMs = 0)
         val access = GuestAccess()
         val fleet = Fleet()
         val tvs = listOf("p1", "p2").associateWith { Tv() }
@@ -97,7 +97,7 @@ class ScreenShareTest {
 
     @Test
     fun closedTabIsNoticedByTheRelayWatch() = runBlocking {
-        val relay = Relay(api = "http://127.0.0.1:$port", whip = "http://127.0.0.1:$port")
+        val relay = Relay(api = "http://127.0.0.1:$port", whip = "http://127.0.0.1:$port", liveCacheMs = 0)
         relay.publish("guest-a", "v=0")
         live += "guest-a"
         assertTrue(relay.ended(now = 1_000).isEmpty())
@@ -108,7 +108,7 @@ class ScreenShareTest {
 
     @Test
     fun withoutCookieNoScreenShare() = testApplication {
-        val relay = Relay(api = "http://127.0.0.1:$port", whip = "http://127.0.0.1:$port")
+        val relay = Relay(api = "http://127.0.0.1:$port", whip = "http://127.0.0.1:$port", liveCacheMs = 0)
         application { hubModule(Fleet(), Files.createTempDirectory("m").toFile(), relay = relay) }
         assertEquals(HttpStatusCode.Unauthorized, client.post("/guest/api/screen?zone=perimeter") { setBody("v=0") }.status)
     }

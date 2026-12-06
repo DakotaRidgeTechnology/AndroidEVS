@@ -8,8 +8,8 @@ import java.security.MessageDigest
  * AirPlay screen mirroring for guests (iPhone, iPad, Mac): one AirPlay receiver per zone
  * open to guests, named after the zone ("Perimeter", "Conference room"). Each is a UxPlay
  * process, started and restarted by the hub, that asks the phone for the same 4-digit
- * code the screens show, and sends the mirrored video (as it comes, not re-encoded) to the
- * relay at rtsp://127.0.0.1:8554/airplay-<zone>. The hub notices the stream there and puts
+ * code the screens show, and sends the mirrored video (decoded, re-encoded for WebRTC) to the
+
  * it on the zone's screens; when the guest stops mirroring, the screens go back to standby.
  *
  * Video only for now: the phone's sound isn't played on the screens.
@@ -26,8 +26,11 @@ class AirPlay(
         val path: String get() = pathFor(zoneId)
     }
 
-    private class Running(val spec: Spec, val process: Process)
+    private class Running(val spec: Spec, val process: Process, val startedAt: Long = System.currentTimeMillis())
     private val running = HashMap<String, Running>()
+    /** Receivers that keep dying wait before the next try, instead of a restart every 2 s. */
+    private val retryAt = HashMap<String, Long>()
+    private val quickFailures = HashMap<String, Int>()
 
     /** Is UxPlay installed? */
     val available: Boolean by lazy {
@@ -49,12 +52,12 @@ class AirPlay(
         "-a",                                         // no sound (yet)
         "-reset", "2",                                // a phone that vanishes frees the screens in ~6 s
         "-nohold",                                    // a new guest takes over from the last one
-        // Pass the phone's H.264 through untouched: no decoding, no re-encoding.
-        "-vd", "identity",
-        "-vc", "h264parse config-interval=-1",
-        // UxPlay appends "name=video_sink sync=..." to this, which rtspclientsink can't take:
-        // a tee sends the video to the relay, and the appended settings land on a fakesink.
-        "-vs", "tee name=t ! queue ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0 t. ! queue ! fakesink",
+        // UxPlay decodes and scales the phone's video, then hands it to this "video sink".
+        // It inserts "name=video_sink sync=..." after the first word, so that word must be
+        // an element with a sync property: identity. Then re-encode for the relay (WebRTC
+        // players want constrained-baseline H.264).
+        "-vs", "identity ! videoconvert ! x264enc tune=zerolatency speed-preset=ultrafast bitrate=6000 key-int-max=60 " +
+            "! video/x-h264,profile=constrained-baseline ! rtspclientsink location=$rtsp/${spec.path} protocols=tcp latency=0",
     )
 
     /** Start, restart (name, code or port changed) and stop receivers to match [wanted]. */
@@ -62,13 +65,25 @@ class AirPlay(
     fun apply(wanted: List<Spec>) {
         if (!available) return
         val byZone = wanted.associateBy { it.zoneId }
+        val now = System.currentTimeMillis()
         running.entries.removeIf { (zone, r) ->
-            val keep = byZone[zone] == r.spec && r.process.isAlive
-            if (!keep) { r.process.destroy(); r.process.waitFor(); log.info("AirPlay receiver for {} stopped", r.spec.name) }
+            val died = !r.process.isAlive
+            val keep = byZone[zone] == r.spec && !died
+            if (!keep) {
+                r.process.destroy(); r.process.waitFor()
+                if (died) {
+                    val n = if (now - r.startedAt < 30_000) (quickFailures[zone] ?: 0) + 1 else 0
+                    quickFailures[zone] = n
+                    val wait = minOf(300_000L, 5_000L shl minOf(n, 6))
+                    retryAt[zone] = now + wait
+                    log.warn("AirPlay receiver for {} exited ({}); next try in {} s", r.spec.name, r.process.exitValue(), wait / 1000)
+                } else log.info("AirPlay receiver for {} stopped", r.spec.name)
+            }
             !keep
         }
         for (spec in wanted) {
             if (spec.zoneId in running) continue
+            if ((retryAt[spec.zoneId] ?: 0) > now && byZone[spec.zoneId] == spec) continue
             val p = runCatching {
                 ProcessBuilder(command(spec)).redirectErrorStream(true).start()
             }.onFailure { log.warn("Could not start AirPlay receiver for {}: {}", spec.name, it.message) }.getOrNull() ?: continue

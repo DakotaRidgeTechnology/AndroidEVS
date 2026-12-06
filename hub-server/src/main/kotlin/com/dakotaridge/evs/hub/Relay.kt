@@ -21,6 +21,8 @@ class Relay(
     private val api: String = "http://127.0.0.1:9997",
     private val whip: String = "http://127.0.0.1:8889",
     val playPort: Int = 8889,
+    /** How long one look at the relay's path list is reused. */
+    private val liveCacheMs: Long = 1_000,
 ) {
     private val log = LoggerFactory.getLogger("evs-relay")
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
@@ -67,12 +69,29 @@ class Relay(
         s.sessionUrl?.let { url -> runCatching { send(HttpRequest.newBuilder(URI(url)).DELETE()) } }
     }
 
-    /** Is anyone publishing on [path] now? */
-    suspend fun isLive(path: String): Boolean =
-        runCatching {
-            val r = get("$api/v3/paths/get/$path")
-            r.statusCode() == 200 && Regex("\"ready\"\\s*:\\s*true").containsMatchIn(r.body())
-        }.getOrDefault(false)
+    @Volatile private var liveAt = 0L
+    @Volatile private var live: Set<String> = emptySet()
+
+    /** Is anyone publishing on [path] now? One look at the relay's path list per second. */
+    suspend fun isLive(path: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - liveAt >= liveCacheMs) {
+            live = runCatching {
+                val r = get("$api/v3/paths/list")
+                if (r.statusCode() != 200) emptySet() else {
+                    kotlinx.serialization.json.Json.parseToJsonElement(r.body()).let { j ->
+                        (j as kotlinx.serialization.json.JsonObject)["items"]?.let { it as kotlinx.serialization.json.JsonArray }.orEmpty()
+                            .mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+                            .filter { (it["ready"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" }
+                            .mapNotNull { (it["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                            .toSet()
+                    }
+                }
+            }.getOrDefault(emptySet())
+            liveAt = now
+        }
+        return path in live
+    }
 
     /**
      * Shares that have ended: the guest stopped sharing or closed the tab (the stream went

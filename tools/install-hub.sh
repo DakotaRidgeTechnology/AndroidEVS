@@ -27,7 +27,7 @@ apt-get update -qq
 apt-get install -y -qq openjdk-21-jdk-headless openssl curl ca-certificates python3 adb >/dev/null
 # AirPlay receivers for guests (UxPlay; Avahi announces them; GStreamer hands the video to
 # the relay). Optional: the hub runs without them.
-if apt-get install -y -qq uxplay avahi-daemon gstreamer1.0-rtsp gstreamer1.0-plugins-bad gstreamer1.0-plugins-good >/dev/null; then
+if apt-get install -y -qq uxplay avahi-daemon gstreamer1.0-rtsp gstreamer1.0-plugins-bad gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-libav >/dev/null; then
   systemctl enable --now --quiet avahi-daemon.service || true
   echo "   AirPlay receiver: $(uxplay -v 2>/dev/null | head -1)"
 else
