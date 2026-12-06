@@ -118,9 +118,11 @@ class HdmiInputs(
     // ---- running ----
 
     fun command(card: Card, sound: Boolean): List<String> {
-        // The card's own formats: prefer 1080p MJPEG (what USB cards send at full rate), then
-        // raw, then whatever it has. decodebin handles either; the rest makes 1080p30.
-        val camCaps = "image/jpeg,width=$width,height=$height;video/x-raw,width=$width,height=$height;image/jpeg;video/x-raw"
+        // The card's own formats, best first: uncompressed 1080p at full rate (USB 3 cards),
+        // then 1080p MJPEG (USB 2 cards can only send 1080p30 compressed, which blurs text),
+        // then whatever it has. decodebin handles either; the rest makes 1080p30.
+        val raw = "video/x-raw,width=$width,height=$height"
+        val camCaps = "$raw,framerate=$fps/1;$raw,framerate=60/1;image/jpeg,width=$width,height=$height;$raw;image/jpeg;video/x-raw"
         val video = "v4l2src device=${card.device} do-timestamp=true ! $camCaps ! decodebin ! videoconvert ! videoscale ! videorate " +
             "! video/x-raw,format=I420,width=$width,height=$height,framerate=$fps/1,pixel-aspect-ratio=1/1 " +
             "! ${encoder.copy(fps = fps).x264()} ! queue ! relay."
