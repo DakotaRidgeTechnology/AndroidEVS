@@ -129,7 +129,7 @@ function report() {
     // On-screen pixels: CSS size x device pixel ratio x page zoom (the 1920-wide page is zoomed out).
     var r = video.getBoundingClientRect(), dpr = (window.devicePixelRatio || 1) * (window.visualViewport ? window.visualViewport.scale : 1);
     var parts = [
-      (v.frameWidth || 0) + "x" + (v.frameHeight || 0) + " " + Math.round(v.framesPerSecond || 0) + "fps",
+      (v.frameWidth || 0) + "x" + (v.frameHeight || 0) + " " + (hasPicture ? Math.round(v.framesPerSecond || 0) : 0) + "fps",
       (kbps / 1000).toFixed(1) + " Mbit/s",
       "drawn " + Math.round(r.width * dpr) + "x" + Math.round(r.height * dpr) + " on " + Math.round(screen.width * (window.devicePixelRatio || 1)) + "x" + Math.round(screen.height * (window.devicePixelRatio || 1)),
       "buffer " + Math.round(buffer) + " ms",
@@ -143,14 +143,14 @@ function report() {
 }
 setInterval(report, 5000);
 
-// Is there a picture? Not while not connected; for an HDMI input, also not while no frames
-// arrive (the hub's encoder sends frames even for a still picture, so none = no signal).
-// Only after 3 s of nothing, so a short drop or the start doesn't flash the slate.
-var frames = -1, lastGood = performance.now(), hasPicture = true, ended = false;
-setInterval(function () {
+// Is there a picture? Not while not connected; for an HDMI input, also not while no new
+// frames are decoded from the network (counted from the connection's stats, not from the
+// screen: a box may keep drawing black). The hub's encoder sends frames even for a still
+// picture, so none means no signal. Only after 3 s, so a short drop or the start doesn't
+// flash the slate.
+var decoded = -1, lastGood = performance.now(), hasPicture = true, ended = false;
+function checkPicture(flowing) {
   var now = performance.now();
-  var n = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality().totalVideoFrames : 0;
-  var flowing = n !== frames; frames = n;
   var connected = pc && pc.connectionState === "connected";
   if (connected && (flowing || !CONFIG.hdmi)) lastGood = now;
   var has = now - lastGood < 3000;
@@ -163,6 +163,15 @@ setInterval(function () {
     // No picture from an HDMI input: whatever sound the card still sends is noise.
     if (CONFIG.hdmi) video.muted = !has;
   }
+}
+setInterval(function () {
+  if (!pc) return checkPicture(false);
+  pc.getStats().then(function (st) {
+    var n = 0;
+    st.forEach(function (x) { if (x.type === "inbound-rtp" && x.kind === "video") n = x.framesDecoded || 0; });
+    var flowing = n > 0 && n !== decoded; decoded = n;
+    checkPicture(flowing);
+  }).catch(function () { checkPicture(false); });
 }, 500);
 
 start();
