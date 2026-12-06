@@ -94,7 +94,10 @@ class Apps(
             val rel = release(t)
             dir.mkdirs()
             for (name in listOf("tv-player.apk", "controller-tablet.apk", "BUILD.txt", "VERSION_CODE.txt")) {
-                val a = rel.assets.firstOrNull { it.name == name } ?: if (name.endsWith(".txt")) continue else error("The release has no $name")
+                val a = rel.assets.firstOrNull { it.name == name } ?: if (name.endsWith(".txt")) continue
+                    // While GitHub's build replaces the files (and for up to a minute after, in
+                    // GitHub's cached answer) the release can be missing one.
+                    else error("GitHub is publishing a new build right now: try again in a minute or two")
                 val tmp = File(dir, "$name.part")
                 tmp.writeBytes(download(a, t))
                 check(tmp.renameTo(File(dir, name))) { "couldn't save $name" }
