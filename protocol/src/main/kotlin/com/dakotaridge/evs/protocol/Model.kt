@@ -176,3 +176,9 @@ data class PowerSchedule(
     val days: Set<Int> = setOf(1, 2, 3, 4, 5),
     val enabled: Boolean = true,
 )
+
+/** A video in the hub's library: show it with [source], a hub file at [path]. */
+@Serializable
+data class LibraryVideo(val id: String, val title: String, val path: String) {
+    val source: MediaSource.HubFile get() = MediaSource.HubFile(path, title)
+}

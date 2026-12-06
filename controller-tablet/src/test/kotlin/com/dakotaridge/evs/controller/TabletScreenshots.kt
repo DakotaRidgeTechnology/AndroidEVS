@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.dakotaridge.evs.protocol.LibraryVideo
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.PlaybackState
 import com.dakotaridge.evs.protocol.StandbyInfo
@@ -65,11 +66,12 @@ class TabletScreenshots {
         .let { decodeSmall(it, 640)!!.asImageBitmap() }
     private val connected = ControlUiState(true, null, "ws://192.168.1.10:8080/ws", office, logo, standbyImage = logoImage)
 
-    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false, editing: Boolean = false, editTv: String? = null, standby: Boolean = false, compact: Boolean = false) {
+    private fun shot(name: String, state: ControlUiState, input: String = "", selected: Set<String> = emptySet(), menuFor: String? = null, schedules: Boolean = false, editing: Boolean = false, editTv: String? = null, standby: Boolean = false, compact: Boolean = false, videos: Boolean = false, video: LibraryVideo? = null) {
         compose.setContent {
             EvsTheme {
                 ControlScreen(state, noActions, mutableStateOf(input), initialSelected = selected, openMenuFor = menuFor, schedulesOpen = mutableStateOf(schedules),
-                    editing = mutableStateOf(editing), editTvInitially = editTv, standbyOpen = mutableStateOf(standby), compact = mutableStateOf(compact))
+                    editing = mutableStateOf(editing), editTvInitially = editTv, standbyOpen = mutableStateOf(standby), compact = mutableStateOf(compact),
+                    videosOpen = mutableStateOf(videos), initialVideo = video)
             }
         }
         compose.waitForIdle()
@@ -110,4 +112,15 @@ class TabletScreenshots {
     @Test fun standbyScreen() = shot("tablet-8-standby-screen", connected, standby = true)
 
     @Test fun compactView() = shot("tablet-9-compact", connected, compact = true)
+
+    /** A home design studio's walkthroughs, uploaded on the hub's admin page. */
+    private val walkthroughs = listOf("The Aspen ridge home", "Lakeview modern farmhouse", "Prairie ranch, 3 bed", "Downtown loft remodel")
+        .mapIndexed { i, t -> LibraryVideo("v$i", t, "library/v$i.mp4") }
+    private val studio = connected.copy(videos = walkthroughs, fleet = office.mapIndexed { i, tv ->
+        if (i < 3) tv.copy(playback = PlaybackState(walkthroughs[i].source, playing = true, positionMs = 30_000)) else tv
+    })
+
+    @Test fun videos() = shot("tablet-10-videos", studio, videos = true)
+
+    @Test fun videoPicked() = shot("tablet-11-video-picked", studio, video = walkthroughs[3], selected = setOf("perim-4", "perim-5"))
 }

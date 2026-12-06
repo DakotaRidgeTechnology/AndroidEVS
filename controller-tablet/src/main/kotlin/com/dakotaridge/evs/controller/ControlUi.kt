@@ -2,6 +2,7 @@ package com.dakotaridge.evs.controller
 
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
+import com.dakotaridge.evs.protocol.LibraryVideo
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.PowerSchedule
 import com.dakotaridge.evs.protocol.StandbyInfo
@@ -25,6 +26,8 @@ data class ControlUiState(
     val standbyImage: ImageBitmap? = null,
     /** A newer build of this app on the hub, if there is one. */
     val update: AppUpdateOffer? = null,
+    /** The hub's video library (uploaded on its admin page), in its order. */
+    val videos: List<LibraryVideo> = emptyList(),
 ) {
     fun zoneName(id: String?): String = zones.firstOrNull { it.id == id }?.name ?: "Unassigned"
 

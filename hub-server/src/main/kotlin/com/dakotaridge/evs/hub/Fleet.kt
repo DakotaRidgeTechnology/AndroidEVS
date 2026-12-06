@@ -1,6 +1,7 @@
 package com.dakotaridge.evs.hub
 
 import com.dakotaridge.evs.protocol.EvsJson
+import com.dakotaridge.evs.protocol.LibraryVideo
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.PlaybackState
@@ -118,6 +119,13 @@ class Fleet(
             tvs.values.forEach { it.peer?.send(msg) }
             controllers.forEach { it.send(msg) }
         }
+    /** The video library, for the tablets' video list. */
+    var library: List<LibraryVideo> = emptyList()
+        @Synchronized set(value) {
+            if (value == field) return
+            field = value
+            controllers.forEach { it.send(Message.Library(value)) }
+        }
     private val controllers = LinkedHashSet<Peer>()
     private val assignments = HashMap<String, Assignment>()
     private val assignmentsSerializer = MapSerializer(String.serializer(), Assignment.serializer())
@@ -233,6 +241,7 @@ class Fleet(
         peer.send(Message.Fleet(snapshot()))
         peer.send(Message.Standby(standby))
         peer.send(Message.Schedules(schedules))
+        peer.send(Message.Library(library))
     }
 
     @Synchronized

@@ -140,6 +140,10 @@ sealed interface Message {
     @Serializable @SerialName("zones")
     data class Zones(val zones: List<ZoneInfo>) : Message
 
+    /** The hub's video library (uploaded on the admin page), in its order. Sent on connect and on change. */
+    @Serializable @SerialName("library")
+    data class Library(val videos: List<LibraryVideo>) : Message
+
     // ---- hub -> TVs and controllers ----
     /** The current standby screen; null means the built-in default. Sent on connect and on change. */
     @Serializable @SerialName("standby")

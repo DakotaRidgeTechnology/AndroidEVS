@@ -67,6 +67,7 @@ class ServerTest {
             assertEquals(1, assertIs<Message.Fleet>(next()).tvs.size)
             assertIs<Message.Standby>(next())
             assertIs<Message.Schedules>(next())
+            assertIs<Message.Library>(next())
             say(Message.AssignTv("tv1", "Perimeter 1", Zones.PERIMETER))
             assertEquals(Zones.PERIMETER, assertIs<Message.Fleet>(next()).tvs.single().zone)
             say(Message.SendContent(Target.InZone(Zones.PERIMETER), MediaSource.HubFile("reel.mp4")))

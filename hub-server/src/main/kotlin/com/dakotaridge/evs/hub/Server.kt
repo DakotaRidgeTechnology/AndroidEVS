@@ -1,6 +1,7 @@
 package com.dakotaridge.evs.hub
 
 import com.dakotaridge.evs.protocol.EvsJson
+import com.dakotaridge.evs.protocol.LibraryVideo
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.TvStatus
 import com.dakotaridge.evs.protocol.decodeMessage
@@ -55,6 +56,8 @@ fun Application.hubModule(
 ) {
     admin?.let { fleet.theme = loadTheme(it.settingsFile) }
     fleet.standby = standby.current
+    library.onChange = { list -> fleet.library = list.map { LibraryVideo(it.id, it.title, it.path) } }
+    fleet.library = library.list().map { LibraryVideo(it.id, it.title, it.path) }
     guestPort?.let { guestPortGuard(it) }
     // The screens show the guest page and code only when guests can reach the page.
     val shownHost = publicHost?.takeIf { guestPort != null }

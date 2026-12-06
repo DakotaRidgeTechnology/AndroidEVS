@@ -30,6 +30,7 @@ import com.dakotaridge.evs.protocol.Target
 import com.dakotaridge.evs.protocol.TvStatus
 import com.dakotaridge.evs.protocol.ZoneInfo
 import com.dakotaridge.evs.protocol.Zones
+import com.dakotaridge.evs.protocol.LibraryVideo
 import com.dakotaridge.evs.protocol.fleetView
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -132,11 +133,17 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
         }
     }
 
+    private data class Rest(val zones: List<ZoneInfo>, val standbyImage: ImageBitmap?, val update: AppUpdateOffer?, val videos: List<LibraryVideo>)
+
+    /** The hub's video library, for the Videos list. */
+    val videos: StateFlow<List<LibraryVideo>> = hub.incoming.filterIsInstance<Message.Library>()
+        .map { it.videos }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val uiState: StateFlow<ControlUiState> = combine(
         combine(connected, connectionError, fleet, ::Triple),
-        standby, uploading, schedules, combine(zones, standbyImage, _update, ::Triple),
-    ) { (c, err, f), sb, up, sch, (z, img, upd) ->
-        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, z, img, upd)
+        standby, uploading, schedules, combine(zones, standbyImage, _update, videos, ::Rest),
+    ) { (c, err, f), sb, up, sch, r ->
+        ControlUiState(c, err, hubLocator.url(), f, sb, up, sch, r.zones, r.standbyImage, r.update, r.videos)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ControlUiState(hubUrl = hubLocator.url()))
 
     override fun send(target: Target, source: MediaSource, loop: Boolean) {

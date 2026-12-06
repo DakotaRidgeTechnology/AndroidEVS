@@ -39,6 +39,9 @@ class VideoLibrary(private val dir: File) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     private val meta = File(dir, "library.json")
     private val random = SecureRandom()
+    /** Called with the new list after every change (the tablet's list follows it). */
+    var onChange: ((List<Video>) -> Unit)? = null
+
     private var videos: List<Video> = runCatching {
         json.decodeFromString(ListSerializer(Video.serializer()), meta.readText())
     }.getOrDefault(emptyList())
@@ -101,6 +104,7 @@ class VideoLibrary(private val dir: File) {
         val t = File(dir, "library.json.tmp")
         t.writeText(json.encodeToString(ListSerializer(Video.serializer()), videos))
         t.renameTo(meta)
+        onChange?.invoke(list())
     }
 
     companion object {

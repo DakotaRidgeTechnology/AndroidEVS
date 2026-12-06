@@ -207,7 +207,9 @@ For development, without installing: `./gradlew :hub-server:run`, or
 **Video library:** the admin page's **Videos** tab keeps videos on the hub (e.g.
 walkthroughs of homes): upload each once, name it, and play it on any screen, a zone or
 all of them, on a loop. Those marked *on guest page* are listed there too: a guest picks a
-screen, then a video, then the next screen and another video. They are kept in the media
+screen, then a video, then the next screen and another video. On the tablet, **Videos**
+(beside the link box) lists them all: pick one, then tap a zone's *Show here*, or tap TVs
+and *Show on selected*. They are kept in the media
 folder (`library/`), until deleted; the nightly backup leaves them out (`--media` adds them).
 
 | | Recommended |

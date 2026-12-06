@@ -1,5 +1,6 @@
 package com.dakotaridge.evs.hub
 
+import com.dakotaridge.evs.protocol.LibraryVideo
 import com.dakotaridge.evs.protocol.MediaSource
 import com.dakotaridge.evs.protocol.Message
 import com.dakotaridge.evs.protocol.TvHello
@@ -138,6 +139,27 @@ class GuestShareTest {
 
         assertEquals(HttpStatusCode.NotFound, play("p1", staff.id).status)
         assertEquals(HttpStatusCode.Forbidden, play("fd", lake.id).status)
+    }
+
+    @Test
+    fun tabletsGetTheWholeLibraryOnConnectAndOnEveryChange() = testApplication {
+        val media = Files.createTempDirectory("media").toFile()
+        val lib = VideoLibrary(File(media, "library"))
+        val lake = kotlinx.coroutines.runBlocking { lib.add("video/mp4", "Lake house.mp4", 1, io.ktor.utils.io.ByteReadChannel(byteArrayOf(1))) }
+        lib.setGuests(lake.id, false) // staff see every video, guests or not
+        val fleet = Fleet()
+        application { hubModule(fleet, media, library = lib) }
+        startApplication()
+        val tablet = Tv()
+        fleet.controllerConnected(tablet)
+        assertEquals(listOf(LibraryVideo(lake.id, "Lake house", "library/${lake.id}.mp4")), tablet.last<Message.Library>()!!.videos)
+
+        val farm = lib.add("video/mp4", "Farmhouse.mp4", 1, io.ktor.utils.io.ByteReadChannel(byteArrayOf(2)))
+        lib.rename(lake.id, "Lake house, phase 2")
+        lib.move(farm.id, -1)
+        assertEquals(listOf("Farmhouse", "Lake house, phase 2"), tablet.last<Message.Library>()!!.videos.map { it.title })
+        lib.delete(farm.id)
+        assertEquals(listOf(lake.id), tablet.last<Message.Library>()!!.videos.map { it.id })
     }
 
     @Test

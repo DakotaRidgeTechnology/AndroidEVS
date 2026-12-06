@@ -133,7 +133,7 @@ class FleetTest {
         val f = fleet(File(dir, "tv-assignments.json"))
         val tablet = Inbox()
         f.controllerConnected(tablet)
-        assertEquals(Message.Schedules(emptyList()), tablet.got.last())
+        assertEquals(Message.Schedules(emptyList()), tablet.got.filterIsInstance<Message.Schedules>().last())
 
         val bad = com.dakotaridge.evs.protocol.PowerSchedule("p", Target.All, "7:30am", "18:30")
         assertNotNull(f.handleControl(Message.SetSchedules(listOf(bad))))
