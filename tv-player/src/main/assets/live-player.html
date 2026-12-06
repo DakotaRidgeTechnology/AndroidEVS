@@ -19,7 +19,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backgr
  * app (window.EVS.stats) what it receives and draws, which the admin page shows per screen.
  * The app fills in CONFIG.
  */
-var CONFIG = /*CONFIG*/{"whep":"http://127.0.0.1:8889/test/whep"}/*END*/;
+var CONFIG = /*CONFIG*/{"whep":"http://127.0.0.1:8889/test/whep","hdmi":false}/*END*/;
 
 var video = document.getElementById("v"), msg = document.getElementById("msg");
 var pc = null, session = null, retry = null, last = null, stream = null;
@@ -27,7 +27,8 @@ var pc = null, session = null, retry = null, last = null, stream = null;
 // keyframe as one burst, which UDP drops on the way). If TCP doesn't connect, UDP next time.
 var tcp = true, viaTcp = null;
 
-function say(t) { msg.textContent = t || ""; }
+// In the app, its own "no picture" slate says it (window.EVS.picture); in a browser, this line.
+function say(t) { msg.textContent = window.EVS ? "" : (t || ""); }
 
 function schedule(ms) {
   if (retry) return;
@@ -141,6 +142,23 @@ function report() {
   }).catch(function () {});
 }
 setInterval(report, 5000);
+
+// Is there a picture? Not while not connected; for an HDMI input, also not while no frames
+// arrive (the hub's encoder sends frames even for a still picture, so none = no signal).
+// Only after 3 s of nothing, so a short drop or the start doesn't flash the slate.
+var frames = -1, lastGood = performance.now(), hasPicture = true;
+setInterval(function () {
+  var now = performance.now();
+  var n = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality().totalVideoFrames : 0;
+  var flowing = n !== frames; frames = n;
+  var connected = pc && pc.connectionState === "connected";
+  if (connected && (flowing || !CONFIG.hdmi)) lastGood = now;
+  var has = now - lastGood < 3000;
+  if (has !== hasPicture) {
+    hasPicture = has;
+    if (window.EVS && window.EVS.picture) window.EVS.picture(has);
+  }
+}, 500);
 
 start();
 </script>

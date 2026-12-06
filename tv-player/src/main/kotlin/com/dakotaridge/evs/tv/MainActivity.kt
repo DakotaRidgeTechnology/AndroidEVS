@@ -291,5 +291,5 @@ private fun StandbyVideo(file: File) {
 }
 
 /** "#rrggbb" from the admin page; [fallback] if it doesn't parse. */
-private fun parseColor(hex: String, fallback: Color): Color =
+internal fun parseColor(hex: String, fallback: Color): Color =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)

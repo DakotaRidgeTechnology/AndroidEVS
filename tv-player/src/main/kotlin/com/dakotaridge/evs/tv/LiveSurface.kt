@@ -8,11 +8,28 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -24,33 +41,59 @@ import kotlinx.serialization.json.put
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 fun LiveSurface(app: EvsTvApp, s: Screen.Live) = key(s) {
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                settings.javaScriptEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.useWideViewPort = true
-                settings.loadWithOverviewMode = true
-                webViewClient = WebViewClient()
-                webChromeClient = WebChromeClient()
-                addJavascriptInterface(LiveStats(app.engine), "EVS")
-                val origin = java.net.URI(s.whepUrl).resolve("/").toString()
-                loadDataWithBaseURL(origin, livePlayerPage(ctx, s), "text/html", "utf-8", null)
-            }
-        },
-        onRelease = { it.destroy() },
-    )
+    // The page says when there's no picture (not connected, or an HDMI input sending no
+    // frames, for 3 s): then a slate in the company's colours says so, instead of black.
+    val picture = remember { mutableStateOf(true) }
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    settings.javaScriptEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    webViewClient = WebViewClient()
+                    webChromeClient = WebChromeClient()
+                    addJavascriptInterface(LiveBridge(app.engine) { picture.value = it }, "EVS")
+                    val origin = java.net.URI(s.whepUrl).resolve("/").toString()
+                    loadDataWithBaseURL(origin, livePlayerPage(ctx, s), "text/html", "utf-8", null)
+                }
+            },
+            onRelease = { it.destroy() },
+        )
+        if (!picture.value) NoPicture(app, s)
+    }
 }
 
-private class LiveStats(private val engine: PlaybackEngine) {
+/** "HDMI 1 — No signal", or "Waiting for the picture" for a share that hasn't started. */
+@Composable
+private fun NoPicture(app: EvsTvApp, s: Screen.Live) {
+    val theme by app.theme.collectAsStateWithLifecycle()
+    val background = parseColor(theme.background, Color(0xFF0B1120))
+    val accent = parseColor(theme.accent, Color(0xFF2563EB))
+    Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(96.dp).height(6.dp).background(accent, RoundedCornerShape(3.dp)))
+            Text(s.title.ifEmpty { if (s.isHdmi) "HDMI" else "Live" }, color = Color.White, fontSize = 56.sp,
+                modifier = Modifier.padding(top = 28.dp))
+            Text(if (s.isHdmi) "No signal" else "Waiting for the picture\u2026", color = Color(0xFFCBD5E1), fontSize = 32.sp,
+                modifier = Modifier.padding(top = 8.dp))
+            if (s.isHdmi) Text("Turn on the device connected to this input, or check its cable.",
+                color = Color(0xFF94A3B8), fontSize = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
+        }
+    }
+}
+
+private class LiveBridge(private val engine: PlaybackEngine, private val onPicture: (Boolean) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     @JavascriptInterface fun stats(text: String) { main.post { engine.liveStats(text) } }
+    @JavascriptInterface fun picture(on: Boolean) { main.post { onPicture(on) } }
 }
 
 fun livePlayerPage(ctx: android.content.Context, s: Screen.Live): String {
     val page = ctx.assets.open("live-player.html").bufferedReader().use { it.readText() }
-    val cfg = buildJsonObject { put("whep", s.whepUrl) }.toString()
+    val cfg = buildJsonObject { put("whep", s.whepUrl); put("hdmi", s.isHdmi) }.toString()
     return page.replace(Regex("""/\*CONFIG\*/.*?/\*END\*/"""), Regex.escapeReplacement(cfg))
 }
