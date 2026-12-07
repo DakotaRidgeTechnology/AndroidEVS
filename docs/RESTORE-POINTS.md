@@ -12,6 +12,7 @@ has a new ID; the ones below are the new IDs.
 | stable-2026-12-06 | `81c07cd` | 2026-12-06 | Video library (admin page, guest page, tablet), AirPlay with sound, HDMI inputs, guest sharing, the review pass. Apps build 30 (from `81c07cd`). |
 | stable-2026-12-06b | `a692181` | 2026-12-06 | Open app (streaming apps), welcome messages, presentations (PDF drawings), tablet lockdown. Tablet still has the Standby button. |
 | stable-2026-12-06c | `d8760cd` | 2026-12-06 | As above, with the standby screen changed on the admin page only (tablet button and open upload address removed). |
+| stable-2026-12-07 | `04cdc0a` | 2026-12-07 | As above, plus the YouTube browser on the tablet, the general README, and the history without the domain. Apps from `04cdc0a`. |
 
 ## Making one
 
