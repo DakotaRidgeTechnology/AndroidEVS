@@ -4,11 +4,14 @@ Versions known to work well on the real hub and screens, to go back to if a late
 update misbehaves. Each has the hub software (a commit) and the apps (TV player and
 tablet app) that went with it.
 
+The history was rewritten on 2026-12-07 (to take a domain name out of it), so every commit
+has a new ID; the ones below are the new IDs.
+
 | Name | Commit | Date | What's in it |
 |---|---|---|---|
-| stable-2026-12-06 | `ba402a0` | 2026-12-06 | Video library (admin page, guest page, tablet), AirPlay with sound, HDMI inputs, guest sharing, the review pass. Apps build 30 (from `ba402a0`). |
-| stable-2026-12-06b | `7af9487` | 2026-12-06 | Open app (streaming apps), welcome messages, presentations (PDF drawings), tablet lockdown. Tablet still has the Standby button. |
-| stable-2026-12-06c | `21dccc4` | 2026-12-06 | As above, with the standby screen changed on the admin page only (tablet button and open upload address removed). |
+| stable-2026-12-06 | `81c07cd` | 2026-12-06 | Video library (admin page, guest page, tablet), AirPlay with sound, HDMI inputs, guest sharing, the review pass. Apps build 30 (from `81c07cd`). |
+| stable-2026-12-06b | `a692181` | 2026-12-06 | Open app (streaming apps), welcome messages, presentations (PDF drawings), tablet lockdown. Tablet still has the Standby button. |
+| stable-2026-12-06c | `d8760cd` | 2026-12-06 | As above, with the standby screen changed on the admin page only (tablet button and open upload address removed). |
 
 ## Making one
 
@@ -27,7 +30,7 @@ This writes `/var/backups/evs/evs-backup-<hub>-<time>-apps.tar.gz`. Copy it off 
 1. **Hub software:**
 
    ```bash
-   sudo /opt/evs-hub/hub-rollback.sh ba402a0
+   sudo /opt/evs-hub/hub-rollback.sh 81c07cd
    ```
 
    This keeps settings and data. To return to the newest later, run

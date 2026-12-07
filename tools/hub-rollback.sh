@@ -2,7 +2,7 @@
 # Puts the hub's software back to an earlier version (a restore point: see
 # docs/RESTORE-POINTS.md), or back to the newest. Settings and data are kept.
 #
-#   sudo /opt/evs-hub/hub-rollback.sh ba402a0     the hub as it was at that commit
+#   sudo /opt/evs-hub/hub-rollback.sh 81c07cd     the hub as it was at that commit
 #   sudo /opt/evs-hub/hub-rollback.sh --latest    back to the newest
 #
 # "Update the hub" on the admin page also goes back to the newest.
