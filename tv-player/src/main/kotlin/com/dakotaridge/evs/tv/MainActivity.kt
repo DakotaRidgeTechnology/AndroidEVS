@@ -14,6 +14,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -290,22 +293,11 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
                 Text("Upload a standby logo or video on the hub's admin page", color = Color.Gray, fontSize = 20.sp)
             }
         }
-        // How guests share here: readable from a seat, out of the way of the logo.
+        // How guests share here: one slim strip along the bottom, out of the way of the logo.
         guest?.let { g ->
-            val host = g.host
             val code = g.code
-            if (code != null && (host != null || g.airplay != null)) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(24.dp)
-                        .background(Color(0xB3000000), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(16.dp),
-                ) {
-                    Text("Share to this screen", color = Color(0xFF94A3B8), fontSize = 18.sp)
-                    host?.let { Text(it, color = Color.White, fontSize = 26.sp) }
-                    g.airplay?.let { Text("or AirPlay \u201c$it\u201d", color = Color(0xFFCBD5E1), fontSize = 20.sp) }
-                    Text("Code  $code", color = Color.White, fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 6.dp))
-                }
+            if (code != null && (g.host != null || g.airplay != null)) {
+                GuestFooter(g.host, g.airplay, code, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
             }
         }
         // Which screen this is, so installers and staff can tell the boxes apart. Just the
@@ -313,7 +305,8 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
         placement?.let { p ->
             Text(
                 p.name, color = Color(0xCCFFFFFF), fontSize = 16.sp,
-                modifier = Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(8.dp),
+                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
+                    .background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
         // Installer hints stay small and only show when something needs attention.
@@ -328,9 +321,30 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
         if (hints.isNotEmpty()) {
             Text(
                 hints.joinToString("  ·  "), color = Color.Gray, fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.BottomEnd).background(Color(0x99000000)).padding(8.dp),
+                modifier = Modifier.align(Alignment.TopStart).background(Color(0x99000000)).padding(8.dp),
             )
         }
+    }
+}
+
+/** "Share to this screen · connect.example.com · AirPlay "Perimeter" · Code 4821", in one strip. */
+@Composable
+internal fun GuestFooter(host: String?, airplay: String?, code: String, modifier: Modifier = Modifier) {
+    val dot = @Composable { Text("\u00b7", color = Color(0xFF64748B), fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp)) }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .background(Color(0x17FFFFFF), shape)
+            .border(1.dp, Color(0x29FFFFFF), shape)
+            .padding(horizontal = 26.dp, vertical = 10.dp),
+    ) {
+        Text("Share to this screen", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        host?.let { dot(); Text(it, color = Color(0xFFE2E8F0), fontSize = 18.sp) }
+        airplay?.let { dot(); Text("AirPlay \u201c$it\u201d", color = Color(0xFFE2E8F0), fontSize = 18.sp) }
+        dot()
+        Text("Code ", color = Color(0xFF94A3B8), fontSize = 18.sp)
+        Text(code, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
 }
 

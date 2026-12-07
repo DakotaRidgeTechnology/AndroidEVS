@@ -84,6 +84,8 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val liveStats: String? = null,
     val muted: Boolean = false,
     val thumbVersion: Long = 0,
+    /** Seconds since the screen last sent a picture; null if it never has since the hub started. */
+    val pictureAgeSec: Long? = null,
 )
 @Serializable data class AdminZoneView(val id: String, val name: String, val guests: Boolean, val tvs: Int)
 @Serializable data class AdminHubView(
@@ -166,7 +168,8 @@ fun Route.adminRoutes(
             zones = fleet.zones.map { z -> AdminZoneView(z.id, z.name, z.guestsAllowed, tvs.count { it.status.zone == z.id }) },
             tvs = tvs.map { t ->
                 val s = t.status
-                AdminTvView(s.tvId, s.name, s.zone, s.online, t.address, t.appVersion, s.model, s.playback.source?.title, s.playback.displayOn, s.playback.liveStats, s.playback.muted, s.thumbVersion)
+                AdminTvView(s.tvId, s.name, s.zone, s.online, t.address, t.appVersion, s.model, s.playback.source?.title, s.playback.displayOn, s.playback.liveStats, s.playback.muted, s.thumbVersion,
+                    t.pictureAt?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) / 1000 })
             },
             theme = fleet.theme, standby = standby.current, apps = ctx.apps.status(),
         )

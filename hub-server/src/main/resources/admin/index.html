@@ -859,7 +859,10 @@
           : h("div", { style: "width:8rem;aspect-ratio:16/9;border-radius:6px;background:#000" })]),
         h("td", {}, [name]), h("td", {}, [zone]),
         h("td", { class: "dim" }, [!t.online ? "offline" : !t.displayOn ? "display off" : (t.showing || "standby") + (t.muted ? " · muted" : ""),
-          t.online && t.liveStats ? h("div", { class: "dim small", text: t.liveStats }) : null]),
+          t.online && t.liveStats ? h("div", { class: "dim small", text: t.liveStats }) : null,
+          // A screen that stopped sending pictures: the one shown is old.
+          t.online && t.displayOn && t.pictureAgeSec != null && t.pictureAgeSec > 60
+            ? h("div", { class: "small", style: "color:#fbbf24", text: "picture " + ago(t.pictureAgeSec) + " old" }) : null]),
         h("td", { class: "dim", text: t.address || "–" }),
         h("td", { class: "dim", title: t.appVersion || "", text: !t.appVersion ? "–"
           : t.appVersion.indexOf("+") < 0 ? "older build: update" : t.appVersion.split("+")[1] }),
@@ -867,6 +870,8 @@
       ]));
     });
   }
+
+  function ago(sec) { return sec < 3600 ? Math.round(sec / 60) + " min" : sec < 172800 ? Math.round(sec / 3600) + " h" : Math.round(sec / 86400) + " days"; }
 
   function provision(ids) {
     api("POST", "provision", { ids: ids }).then(function (r) {

@@ -4,20 +4,25 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.PixelCopy
 import android.view.SurfaceView
 import com.dakotaridge.evs.protocol.Message
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
 /**
- * A small picture of what this screen shows, for the tablet's tiles: taken a few seconds
- * after the screen changes and every 10 s after that, and sent to the hub (which passes it
+ * A small picture of what this screen shows, for the tablet's tiles and the admin page: taken
+ * a few seconds after the screen changes and every 10 s, and sent to the hub (which passes it
  * on only when it differs). Only this app's own window can be pictured: while another app
  * is in front (a guest casting) nothing is sent, and the tablet says so instead.
  */
@@ -28,20 +33,37 @@ object ScreenGrab {
     private const val W = 480
     private const val H = 270
 
-    /** Runs while the activity is started. */
-    suspend fun run(activity: Activity, app: EvsTvApp) {
-        app.engine.screen.collectLatest {
-            delay(3_000) // let the new picture settle
-            while (true) {
-                runCatching { send(activity, app) }
-                delay(10_000)
-            }
-        }
+    private const val TAG = "EvsScreenGrab"
+    private val busy = Mutex()
+    /** Why the last picture wasn't sent, logged once per change (not every 10 s). */
+    @Volatile private var lastSkip: String? = null
+
+    /**
+     * Runs while the activity is started: a picture every 10 s, and one 3 s after the screen
+     * changes. The two are separate, so a screen that keeps changing can't hold pictures back.
+     */
+    suspend fun run(activity: Activity, app: EvsTvApp) = coroutineScope {
+        launch { app.engine.screen.collectLatest { delay(3_000); grab(activity, app) } }
+        while (true) { delay(10_000); grab(activity, app) }
     }
 
-    private suspend fun send(activity: Activity, app: EvsTvApp) {
-        if (!app.power.isOn || !app.hub.connected.value) return
-        val bitmap = take(activity) ?: return
+    private suspend fun grab(activity: Activity, app: EvsTvApp) {
+        if (!busy.tryLock()) return
+        try {
+            val skip = try { send(activity, app) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; "failed: $e" }
+            if (skip != lastSkip) {
+                if (skip == null) Log.i(TAG, "sending pictures again") else Log.w(TAG, "no picture: $skip")
+                lastSkip = skip
+            }
+        } finally { busy.unlock() }
+    }
+
+    /** Null when a picture was sent; otherwise why not. */
+    private suspend fun send(activity: Activity, app: EvsTvApp): String? {
+        if (!app.power.isOn) return "the box is asleep"
+        if (!app.hub.connected.value) return "not connected to the hub"
+        // A copy that never answers must not stop the pictures for good.
+        val bitmap = withTimeoutOrNull(5_000) { take(activity) } ?: return "PixelCopy gave no picture in time (video=${video != null})"
         val b64 = withContext(Dispatchers.Default) {
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, 70, out)
@@ -49,6 +71,7 @@ object ScreenGrab {
             java.util.Base64.getEncoder().encodeToString(out.toByteArray())
         }
         app.hub.send(Message.Thumbnail(b64))
+        return null
     }
 
     /** The video surface if one is showing, else the app's window; scaled down by PixelCopy. */

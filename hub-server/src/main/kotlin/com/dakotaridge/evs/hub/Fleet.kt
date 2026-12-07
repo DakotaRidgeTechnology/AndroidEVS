@@ -85,10 +85,10 @@ class Fleet(
         @Synchronized set(value) { field = value; updateTvs(); controllers.forEach { it.send(value) } }
 
     /** A TV as the admin page sees it. */
-    data class AdminTv(val status: TvStatus, val address: String?, val appVersion: String?, val fullKiosk: Boolean = false)
+    data class AdminTv(val status: TvStatus, val address: String?, val appVersion: String?, val fullKiosk: Boolean = false, val pictureAt: Long? = null)
 
     @Synchronized
-    fun adminTvs(): List<AdminTv> = snapshot().map { s -> tvs[s.tvId]!!.let { AdminTv(s, it.address, it.appVersion, it.fullKiosk) } }
+    fun adminTvs(): List<AdminTv> = snapshot().map { s -> tvs[s.tvId]!!.let { AdminTv(s, it.address, it.appVersion, it.fullKiosk, thumbSeen[s.tvId]) } }
 
     /** Tell a connected full-kiosk player to restart its box. False if it can't be told. */
     @Synchronized
@@ -222,11 +222,14 @@ class Fleet(
     /** The latest picture of each TV's screen: version (changes with the picture) and JPEG. */
     private val thumbs = HashMap<String, Pair<Long, ByteArray>>()
     private var thumbCounter = 0L
+    /** When each TV last sent a picture, changed or not (wall clock): a stale one shows on the admin page. */
+    private val thumbSeen = HashMap<String, Long>()
 
     /** A TV's picture of its own screen. Same picture again: nothing to tell anyone. */
     @Synchronized
     fun thumbnail(tvId: String, jpeg: ByteArray) {
         if (tvId !in tvs || jpeg.size > MAX_THUMB_BYTES) return
+        thumbSeen[tvId] = System.currentTimeMillis()
         if (thumbs[tvId]?.second?.contentEquals(jpeg) == true) return
         thumbs[tvId] = ++thumbCounter to jpeg
         broadcastFleet()
@@ -441,7 +444,7 @@ class Fleet(
             is Message.ForgetTv -> {
                 val entry = tvs[msg.tvId] ?: return "Unknown TV ${msg.tvId}"
                 assignments -= msg.tvId
-                if (entry.peer == null) { tvs -= msg.tvId; thumbs -= msg.tvId }
+                if (entry.peer == null) { tvs -= msg.tvId; thumbs -= msg.tvId; thumbSeen -= msg.tvId }
                 else entry.status = entry.status.copy(name = newName(msg.tvId), zone = null, position = Int.MAX_VALUE)
                 saveAssignments()
                 broadcastFleet()
