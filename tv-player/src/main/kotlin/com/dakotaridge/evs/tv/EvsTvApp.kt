@@ -106,6 +106,7 @@ class EvsTvApp : Application() {
                     suggestedName = setup.getString("name", null),
                     suggestedZone = setup.getString("zone", null),
                     apps = apps.installed().also { appsSaid = it },
+                    fullKiosk = Kiosk.isDeviceOwner(this),
                 ))
             },
             scope = scope,
@@ -155,6 +156,14 @@ class EvsTvApp : Application() {
         // Netflix and the like (from the tablet), and back to the player.
         scope.launch {
             hub.incoming.filterIsInstance<Message.LaunchApp>().collect { apps.launch(it.app) }
+        }
+        // "Reboot" on the admin page. Only the device owner may; otherwise the hub uses adb.
+        scope.launch {
+            hub.incoming.filterIsInstance<Message.Reboot>().collect {
+                runCatching {
+                    getSystemService(android.app.admin.DevicePolicyManager::class.java)?.reboot(Kiosk.admin(this@EvsTvApp))
+                }.onFailure { android.util.Log.w("EvsTvApp", "Couldn't reboot", it) }
+            }
         }
         // An app installed or turned on (provision-tv.sh --streaming): tell the hub by reconnecting.
         scope.launch {

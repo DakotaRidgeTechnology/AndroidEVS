@@ -107,6 +107,10 @@ sealed interface Message {
     /** Show [text] (and [subtitle]) over everything; null [text]: take it down. */
     @Serializable @SerialName("show_welcome")
     data class ShowWelcome(val text: String?, val subtitle: String? = null) : Message
+    /** Restart the box (hub to TV; only from the admin page). Needs full kiosk on the box. */
+    @Serializable @SerialName("reboot")
+    data object Reboot : Message
+
     /** Open [app] ([StreamingApps]) in front of the player; null: the player back in front. */
     @Serializable @SerialName("launch_app")
     data class LaunchApp(val app: String?) : Message

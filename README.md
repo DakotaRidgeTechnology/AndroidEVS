@@ -62,7 +62,8 @@ and data are kept.
 Wi-Fi). The first visit sets the admin password and asks for a one-time setup code that
 `install-hub.sh` prints (`sudo cat /var/lib/evs/data/admin-setup-code`). On it:
 
-* **Screens**: rename, move between zones, identify, display on/off, forget, and
+* **Screens**: rename, move between zones, identify, display on/off, **reboot** (one or all;
+  a box in full kiosk restarts itself, others are restarted over adb), forget, and
   **re-provision** one or all (installs the hub's copy of the player and re-applies
   kiosk, settings, HDMI-CEC and de-bloat; progress shows live). The hub uses the adb key
   of the user who ran `install-hub.sh`, so boxes set up from the hub need no OK on screen.

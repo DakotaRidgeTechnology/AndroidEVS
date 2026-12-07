@@ -160,6 +160,8 @@ data class TvHello(
     val suggestedZone: String? = null,
     /** The [StreamingApps] installed and enabled on this box (package names). */
     val apps: List<String> = emptyList(),
+    /** The player is device owner (full kiosk), so it can restart the box itself. */
+    val fullKiosk: Boolean = false,
 )
 
 @Serializable

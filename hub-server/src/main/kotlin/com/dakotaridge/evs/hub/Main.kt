@@ -101,6 +101,7 @@ fun main() {
             certInfo = keyStore?.let { Tls.describe(it) },
             hubUpdate = HubUpdate(home, dataDir, token = { apps.token }, repo = repo),
             alerts = Alerts(File(dataDir, "alerts.json"), certFile = certFile.takeIf { publicHost != null }, diskDir = mediaDir),
+            rebooter = Rebooter(File(System.getenv("EVS_ADB_HOME") ?: stateDir.path)),
         )
         if (!admin.auth.hasPassword) log.info("Admin page: http://<this hub>:{}/admin, setup code {}", port, admin.auth.setupCode())
         val library = VideoLibrary(File(mediaDir, "library"))

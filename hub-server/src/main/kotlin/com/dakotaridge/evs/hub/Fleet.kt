@@ -73,6 +73,8 @@ class Fleet(
         /** Network address it connected from, and its app version (admin page). */
         var address: String? = null
         var appVersion: String? = null
+        /** The player is device owner, so it can restart the box when told. */
+        var fullKiosk: Boolean = false
     }
 
     /** Live video sync target for the screens (EVS_LIVE_SYNC_MS), sent as they connect. */
@@ -83,10 +85,19 @@ class Fleet(
         @Synchronized set(value) { field = value; updateTvs(); controllers.forEach { it.send(value) } }
 
     /** A TV as the admin page sees it. */
-    data class AdminTv(val status: TvStatus, val address: String?, val appVersion: String?)
+    data class AdminTv(val status: TvStatus, val address: String?, val appVersion: String?, val fullKiosk: Boolean = false)
 
     @Synchronized
-    fun adminTvs(): List<AdminTv> = snapshot().map { s -> tvs[s.tvId]!!.let { AdminTv(s, it.address, it.appVersion) } }
+    fun adminTvs(): List<AdminTv> = snapshot().map { s -> tvs[s.tvId]!!.let { AdminTv(s, it.address, it.appVersion, it.fullKiosk) } }
+
+    /** Tell a connected full-kiosk player to restart its box. False if it can't be told. */
+    @Synchronized
+    fun rebootByPlayer(tvId: String): Boolean {
+        val e = tvs[tvId] ?: return false
+        val peer = e.peer?.takeIf { e.fullKiosk && e.status.online } ?: return false
+        peer.send(Message.Reboot)
+        return true
+    }
 
     /** Guest page address and current code, shown on screens in zones guests may share to. */
     private var guestHost: String? = null
@@ -253,7 +264,7 @@ class Fleet(
             apps = hello.apps.filter { StreamingApps.known(it) },
             position = a?.position ?: Int.MAX_VALUE,
         )
-        tvs[hello.deviceId] = TvEntry(status, peer, now()).also { it.address = address; it.appVersion = hello.appVersion }
+        tvs[hello.deviceId] = TvEntry(status, peer, now()).also { it.address = address; it.appVersion = hello.appVersion; it.fullKiosk = hello.fullKiosk }
         peer.send(Message.Standby(standby))
         if (library.videos.isNotEmpty()) peer.send(library)
         // Screens start at the default: only a different setting needs saying.

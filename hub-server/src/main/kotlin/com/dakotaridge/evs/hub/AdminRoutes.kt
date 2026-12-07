@@ -34,6 +34,8 @@ class AdminContext(
     val certInfo: String? = null,
     val hubUpdate: HubUpdate? = null,
     val alerts: Alerts? = null,
+    /** Restarts boxes over adb when their player can't (limited kiosk, older player). */
+    val rebooter: Rebooter? = null,
 )
 
 const val ADMIN_COOKIE = "evs_admin"
@@ -48,6 +50,8 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class ZonesReq(val zones: List<ZoneInfo>)
 @Serializable private data class PowerReq(val zone: String? = null, val tv: String? = null, val on: Boolean)
 @Serializable private data class ProvisionReq(val ids: List<String>)
+@Serializable private data class RebootResult(val name: String, val ok: Boolean, val how: String)
+@Serializable private data class RebootReply(val results: List<RebootResult>)
 @Serializable private data class TokenReq(val token: String = "")
 @Serializable private data class HdmiReq(val id: String, val zone: String? = null, val name: String? = null, val on: Boolean? = null)
 @Serializable private data class VideoReq(val id: String, val title: String? = null, val on: Boolean? = null, val by: Int? = null,
@@ -448,6 +452,27 @@ fun Route.adminRoutes(
         }
         if (boxes.isEmpty()) return@post call.no("None of those screens has a known address (they must have connected since the hub started)")
         call.result(if (p.start(boxes, ctx.apps.player)) null else "A run is already going")
+    }
+    // Restart boxes: the player restarts its own box when it can (full kiosk); otherwise adb.
+    post("/admin/api/reboot") {
+        if (!call.allowed()) return@post call.refuse()
+        val r = call.body(ProvisionReq.serializer()) ?: return@post call.no("Bad request")
+        val tvs = fleet.adminTvs().associateBy { it.status.tvId }
+        val results = r.ids.distinct().mapNotNull { id ->
+            val t = tvs[id] ?: return@mapNotNull null
+            val name = t.status.name
+            when {
+                fleet.rebootByPlayer(id) -> RebootResult(name, true, "Restarting")
+                t.address == null -> RebootResult(name, false, "Its address isn't known: it hasn't connected since the hub started")
+                ctx.rebooter == null -> RebootResult(name, false, "Only boxes in full kiosk can be restarted from here")
+                else -> {
+                    val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ctx.rebooter.reboot(t.address) }
+                    if (error == null) RebootResult(name, true, "Restarting (over adb)") else RebootResult(name, false, error)
+                }
+            }
+        }
+        if (results.isEmpty()) return@post call.no("No such screens")
+        call.json(RebootReply.serializer(), RebootReply(results))
     }
     get("/admin/api/provision") {
         if (!call.allowed()) return@get call.refuse()

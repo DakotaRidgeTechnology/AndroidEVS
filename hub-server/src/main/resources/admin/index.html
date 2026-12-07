@@ -96,6 +96,7 @@
       <button class="sec" id="allOn">All displays on</button>
       <button class="sec" id="allOff">All displays off</button>
       <span style="flex:1"></span>
+      <button class="sec" id="rebootAll">Reboot all online screens</button>
       <button id="provAll">Update all online screens</button>
     </div>
     <div class="row" style="margin-top:.6rem">
@@ -843,6 +844,9 @@
         h("button", { class: "sec small", text: "Identify", onclick: function () { api("POST", "tv/identify", { id: t.id }).then(done("Showing its name for 10 s")); } }),
         h("button", { class: "sec small", text: t.displayOn ? "Display off" : "Display on", onclick: function () { api("POST", "power", { tv: t.id, on: !t.displayOn }).then(done()); } }),
         h("button", { class: "sec small", text: "Update", onclick: function () { provision([t.id]); } }),
+        h("button", { class: "sec small", text: "Reboot", onclick: function () {
+          if (confirm("Reboot " + t.name + "? It goes dark for about a minute, then picks up where its zone is.")) reboot([t.id]);
+        } }),
         h("button", { class: "bad small", text: "Forget", onclick: function () {
           if (confirm("Forget " + t.name + "? If it's still plugged in it comes back as a new, unassigned screen.")) api("POST", "tv/forget", { id: t.id }).then(done("Forgotten"));
         } }),
@@ -870,6 +874,22 @@
       toast("Started"); $("provCard").classList.remove("hidden"); pollJob();
     });
   }
+  // Restart boxes; a box that couldn't be restarted says why.
+  function reboot(ids) {
+    toast("Rebooting…");
+    api("POST", "reboot", { ids: ids }).then(function (r) {
+      if (r.ok === false) return toast(r.message);
+      var bad = (r.results || []).filter(function (x) { return !x.ok; });
+      var good = (r.results || []).length - bad.length;
+      if (!bad.length) return toast(good === 1 ? r.results[0].name + ": restarting" : "Restarting " + good + " screens");
+      alert((good ? good + " restarting.\n\n" : "") + bad.map(function (x) { return x.name + ": " + x.how; }).join("\n"));
+    });
+  }
+  $("rebootAll").onclick = function () {
+    var ids = S.tvs.filter(function (t) { return t.online; }).map(function (t) { return t.id; });
+    if (!ids.length) return toast("No screens online");
+    if (confirm("Reboot " + ids.length + (ids.length === 1 ? " screen" : " screens") + "? They go dark for about a minute.")) reboot(ids);
+  };
   $("provAll").onclick = function () {
     var ids = S.tvs.filter(function (t) { return t.online; }).map(function (t) { return t.id; });
     if (!ids.length) return toast("No screens online");
