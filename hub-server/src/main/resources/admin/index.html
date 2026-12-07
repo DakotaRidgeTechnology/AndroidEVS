@@ -268,6 +268,19 @@
     </div>
     <div id="appMsg" class="msg"></div>
   </div>
+  <div class="card">
+    <strong>Tablet updates</strong>
+    <p class="dim">Tablets install a newer tablet app from the hub by themselves, but only inside this window (the
+    tablet's own clock), so nobody is interrupted mid-meeting. <em>Update tablets now</em> sends it to every connected
+    tablet straight away, at any hour. Updating without a tap needs Android 12 or newer, and the tablet must already be on a build that has this feature.</p>
+    <div class="row">
+      <label>From <input id="tuFrom" type="time"></label>
+      <label>to <input id="tuTo" type="time"></label>
+      <button class="sec" id="tuSave">Save window</button>
+      <button id="tuNow">Update tablets now</button>
+    </div>
+    <div id="tuMsg" class="msg"></div>
+  </div>
   <div class="grid">
     <div class="card">
       <strong>GitHub access token (optional)</strong>
@@ -443,7 +456,7 @@
       if (!editing) { drawTvs(); drawZones(); }
       drawUpdateNote();
       drawHdmi(); drawLibrary(); drawDecks(); drawVolWhere();
-      drawGuests(); drawLook(); drawApps(s.apps); drawHub();
+      drawGuests(); drawLook(); drawApps(s.apps); drawTabletUpdates(); drawHub();
     }).catch(function () {});
   }
 
@@ -1061,6 +1074,24 @@
     });
   };
   $("appUpdateTvs").onclick = function () { $("provAll").click(); document.querySelector('nav button[data-tab=screens]').click(); };
+  var tuTouched = false;
+  function drawTabletUpdates() {
+    if (tuTouched || !S.tabletUpdates) return;
+    $("tuFrom").value = S.tabletUpdates.from; $("tuTo").value = S.tabletUpdates.to;
+  }
+  $("tuFrom").oninput = $("tuTo").oninput = function () { tuTouched = true; };
+  $("tuSave").onclick = function () {
+    api("PUT", "tablet-updates", { from: $("tuFrom").value, to: $("tuTo").value }).then(function (r) {
+      if (r.ok === false) msg("tuMsg", r.message, "err");
+      else { tuTouched = false; msg("tuMsg", "Saved. Tablets update between " + $("tuFrom").value + " and " + $("tuTo").value + ".", "ok"); refresh(); }
+    });
+  };
+  $("tuNow").onclick = function () {
+    api("POST", "tablets/update").then(function (r) {
+      if (r.ok === false) msg("tuMsg", r.message, "err");
+      else msg("tuMsg", "Sent to " + r.tablets + (r.tablets === 1 ? " tablet" : " tablets") + ". Each one installs if the hub has a newer build.", "ok");
+    });
+  };
   $("saveToken").onclick = function () { api("POST", "apps/token", { token: $("token").value }).then(function (r) { $("token").value = ""; done("Token saved")(r); }); };
   $("apkFile").onchange = function () {
     var f = this.files[0]; if (!f) return;

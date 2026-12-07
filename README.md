@@ -336,6 +336,12 @@ first page) signs out, so the tablet never stays signed in.
 **Updating the tablet app:** when the hub has a newer build (after *Apps & updates* on the
 admin page), **Update app** appears at the top of the tablet's screen. *Hub…* shows the
 app's build and has *Check for updates* to ask straight away.
+Tablets also update by themselves, but only after hours: inside the window set under
+*Apps & updates → Tablet updates* (22:00–05:00 by default, the tablet's own clock), they
+install a newer build from the hub without a tap. *Update tablets now* on the same card
+sends the update to every connected tablet at any hour. Installing without a tap needs
+Android 12 or newer and "Install unknown apps" allowed once. Otherwise Android still asks
+for a tap, so the after-hours update leaves **Update app** waiting instead.
 
 **Sound:** the tablet's **Sound** (and the admin page's Screens tab): louder, quieter and
 mute, for all TVs, a zone or one screen. Louder and quieter change the TV's own volume over

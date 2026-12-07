@@ -50,6 +50,9 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class ZonesReq(val zones: List<ZoneInfo>)
 @Serializable private data class PowerReq(val zone: String? = null, val tv: String? = null, val on: Boolean)
 @Serializable private data class ProvisionReq(val ids: List<String>)
+@Serializable private data class TabletUpdatesReq(val from: String = "", val to: String = "")
+@Serializable data class TabletUpdatesView(val from: String, val to: String)
+@Serializable private data class UpdateTabletsReply(val ok: Boolean, val tablets: Int)
 @Serializable private data class StopReq(val zone: String? = null, val tv: String? = null)
 @Serializable private data class RebootResult(val name: String, val ok: Boolean, val how: String)
 @Serializable private data class RebootReply(val results: List<RebootResult>)
@@ -96,7 +99,22 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class AdminState(
     val hub: AdminHubView, val zones: List<AdminZoneView>, val tvs: List<AdminTvView>,
     val theme: Message.Theme, val standby: StandbyInfo?, val apps: Apps.Status,
+    val tabletUpdates: TabletUpdatesView = TabletUpdatesView("22:00", "05:00"),
 )
+
+private fun hhmm(minute: Int) = "%02d:%02d".format(minute / 60, minute % 60)
+/** "22:00" to 1320; null when it isn't a time. */
+internal fun minuteOf(text: String): Int? {
+    val m = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(text.trim()) ?: return null
+    val h = m.groupValues[1].toInt(); val min = m.groupValues[2].toInt()
+    return if (h in 0..23 && min in 0..59) h * 60 + min else null
+}
+
+/** The tablets' update window, kept beside the other settings. */
+fun loadTabletUpdates(settingsFile: File?): Message.TabletUpdates =
+    settingsFile?.let { File(it.parentFile, "tablet-updates.json") }?.takeIf { it.exists() }
+        ?.let { runCatching { ajson.decodeFromString(Message.TabletUpdates.serializer(), it.readText()) }.getOrNull() }
+        ?: Message.TabletUpdates()
 
 fun loadTheme(file: File?): Message.Theme =
     file?.takeIf { it.exists() }?.let { runCatching { ajson.decodeFromString(Message.Theme.serializer(), it.readText()) }.getOrNull() } ?: Message.Theme()
@@ -173,6 +191,7 @@ fun Route.adminRoutes(
                     t.pictureAt?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) / 1000 })
             },
             theme = fleet.theme, standby = standby.current, apps = ctx.apps.status(),
+            tabletUpdates = fleet.tabletUpdates.let { TabletUpdatesView(hhmm(it.fromMinute), hhmm(it.toMinute)) },
         )
         call.json(AdminState.serializer(), state)
     }
@@ -197,6 +216,25 @@ fun Route.adminRoutes(
         val r = call.body(PowerReq.serializer()) ?: return@post call.no("Bad request")
         val target = r.tv?.let { Target.Tv(it) } ?: r.zone?.let { Target.InZone(it) } ?: Target.All
         call.result(if (fleet.setPower(target, r.on) == null) "No online screens there" else null)
+    }
+    // Tablets update themselves from the hub in this window only; "now" updates them at once.
+    put("/admin/api/tablet-updates") {
+        if (!call.allowed()) return@put call.refuse()
+        val r = call.body(TabletUpdatesReq.serializer()) ?: return@put call.no("Bad request")
+        val from = minuteOf(r.from) ?: return@put call.no("Start time: like 22:00")
+        val to = minuteOf(r.to) ?: return@put call.no("End time: like 05:00")
+        if (from == to) return@put call.no("The start and end can't be the same time")
+        val w = Message.TabletUpdates(from, to)
+        ctx.settingsFile?.let { File(it.parentFile, "tablet-updates.json").apply { parentFile?.mkdirs() }.writeText(ajson.encodeToString(Message.TabletUpdates.serializer(), w)) }
+        fleet.tabletUpdates = w
+        call.ok()
+    }
+    post("/admin/api/tablets/update") {
+        if (!call.allowed()) return@post call.refuse()
+        if (!ctx.apps.tablet.exists()) return@post call.no("The hub has no tablet app yet: download the apps first")
+        val n = fleet.updateTablets()
+        if (n == 0) return@post call.no("No tablet is connected to the hub")
+        call.json(UpdateTabletsReply.serializer(), UpdateTabletsReply(true, n))
     }
     // Back to the standby screen: one screen, a zone, or all of them.
     post("/admin/api/stop") {

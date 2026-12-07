@@ -58,7 +58,7 @@ fun Application.hubModule(
     decks: Presentations = Presentations(File(mediaDir, "decks")),
     welcomes: Welcomes = Welcomes(null, fleet),
 ) {
-    admin?.let { fleet.theme = loadTheme(it.settingsFile) }
+    admin?.let { fleet.theme = loadTheme(it.settingsFile); fleet.tabletUpdates = loadTabletUpdates(it.settingsFile) }
     fleet.standby = standby.current
     // The tablets' video list and the TVs' copies follow the library; screens showing a
     // video or playlist that changed get it again.

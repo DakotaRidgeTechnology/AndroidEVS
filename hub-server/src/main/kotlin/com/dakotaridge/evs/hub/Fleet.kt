@@ -164,6 +164,14 @@ class Fleet(
             controllers.forEach { it.send(Message.Presentations(value)) }
         }
 
+    /** When tablets may update themselves (admin page, Apps & updates). */
+    var tabletUpdates: Message.TabletUpdates = Message.TabletUpdates()
+        @Synchronized set(value) { field = value; controllers.forEach { it.send(value) } }
+
+    /** "Update tablets now": every connected tablet installs the hub's tablet app. Returns how many. */
+    @Synchronized
+    fun updateTablets(): Int { controllers.forEach { it.send(Message.UpdateTabletApp) }; return controllers.size }
+
     /** Welcomes on now or to come, for the tablets. */
     var welcomes: List<com.dakotaridge.evs.protocol.Welcome> = emptyList()
         @Synchronized set(value) {
@@ -351,6 +359,7 @@ class Fleet(
         if (inputs.isNotEmpty()) peer.send(Message.Inputs(inputs))
         if (presentations.isNotEmpty()) peer.send(Message.Presentations(presentations))
         if (welcomes.isNotEmpty()) peer.send(Message.Welcomes(welcomes))
+        peer.send(tabletUpdates)
     }
 
     @Synchronized

@@ -107,6 +107,21 @@ sealed interface Message {
     /** Show [text] (and [subtitle]) over everything; null [text]: take it down. */
     @Serializable @SerialName("show_welcome")
     data class ShowWelcome(val text: String?, val subtitle: String? = null) : Message
+    /**
+     * When tablets may update themselves from the hub (hub to tablets): from [fromMinute] to
+     * [toMinute], minutes after midnight on the tablet's clock; may run past midnight.
+     */
+    @Serializable @SerialName("tablet_updates")
+    data class TabletUpdates(val fromMinute: Int = 22 * 60, val toMinute: Int = 5 * 60) : Message {
+        /** Is [minute] (after midnight) inside the window? */
+        fun includes(minute: Int): Boolean =
+            if (fromMinute <= toMinute) minute in fromMinute until toMinute else minute >= fromMinute || minute < toMinute
+    }
+
+    /** "Update tablets now" on the admin page (hub to tablets): install the hub's tablet app now. */
+    @Serializable @SerialName("update_tablet_app")
+    data object UpdateTabletApp : Message
+
     /** Restart the box (hub to TV; only from the admin page). Needs full kiosk on the box. */
     @Serializable @SerialName("reboot")
     data object Reboot : Message

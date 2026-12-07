@@ -116,20 +116,59 @@ class ControllerViewModel(app: Application) : AndroidViewModel(app), ControlActi
             updater.askToMayInstall()
             return
         }
-        viewModelScope.launch {
-            _update.value = offer.copy(busy = true)
-            runCatching { updater.install() }
-                .onFailure { e ->
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    _errors.emit("Update failed: ${e.message}")
-                }
-            // Android takes it from here (its Install screen); the app restarts when it's done.
-            _update.value = offer.copy(busy = false)
-        }
+        viewModelScope.launch { install(offer, auto = false) }
+    }
+
+    private suspend fun install(offer: AppUpdateOffer, auto: Boolean) {
+        _update.value = offer.copy(busy = true)
+        runCatching { updater.install(auto) }
+            .onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (!auto) _errors.emit("Update failed: ${e.message}")
+            }
+        // Android takes it from here (its Install screen); the app restarts when it's done.
+        _update.value = offer.copy(busy = false)
     }
 
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val errors: SharedFlow<String> = _errors
+
+    // ---- after-hours updates, and "Update tablets now" from the admin page ----
+    /** When this tablet may update by itself (set on the admin page; the tablet's own clock). */
+    private val updateWindow: StateFlow<Message.TabletUpdates> = hub.incoming.filterIsInstance<Message.TabletUpdates>()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Message.TabletUpdates())
+    /** The build last tried by itself, and on which day: each build gets one quiet try a night. */
+    private var autoTried: Pair<Int, java.time.LocalDate>? = null
+
+    private suspend fun updateIfAfterHours() {
+        if (!connected.value || !updater.mayInstall()) return
+        val now = java.time.LocalTime.now()
+        if (!updateWindow.value.includes(now.hour * 60 + now.minute)) return
+        checkForUpdate()
+        val offer = _update.value ?: return
+        val today = java.time.LocalDate.now()
+        if (offer.busy || autoTried == offer.versionCode to today) return
+        autoTried = offer.versionCode to today
+        install(offer, auto = true)
+    }
+
+    init {
+        viewModelScope.launch {
+            while (true) { updateIfAfterHours(); kotlinx.coroutines.delay(15 * 60_000L) }
+        }
+        viewModelScope.launch {
+            hub.incoming.filterIsInstance<Message.UpdateTabletApp>().collect {
+                checkForUpdate()
+                val offer = _update.value
+                when {
+                    offer == null -> Unit // already the newest build the hub has
+                    offer.busy -> Unit
+                    !updater.mayInstall() -> _errors.emit("The hub sent an app update: allow \"Install unknown apps\" for EVS Control, then tap Update app")
+                    else -> install(offer, auto = false)
+                }
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {

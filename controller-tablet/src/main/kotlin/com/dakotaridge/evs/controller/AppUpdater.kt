@@ -55,8 +55,10 @@ class AppUpdater(private val context: Context, private val hubHttp: () -> String
     /**
      * Download the hub's tablet app into an install session and hand it to Android, which
      * shows its Install screen ([UpdateReceiver]). Once installed, Android restarts the app.
+     * With [auto] (the after-hours update), nothing is shown: if Android wants a tap, the
+     * update is dropped and the "Update app" button stays for the next person.
      */
-    suspend fun install() = withContext(Dispatchers.IO) {
+    suspend fun install(auto: Boolean = false) = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -73,7 +75,7 @@ class AppUpdater(private val context: Context, private val hubHttp: () -> String
                     session.openWrite("app.apk", 0, size).use { out -> c.inputStream.use { it.copyTo(out) }; session.fsync(out) }
                 } finally { c.disconnect() }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                val done = PendingIntent.getBroadcast(context, id, Intent(context, UpdateReceiver::class.java), flags)
+                val done = PendingIntent.getBroadcast(context, id, Intent(context, UpdateReceiver::class.java).putExtra(UpdateReceiver.AUTO, auto), flags)
                 session.commit(done.intentSender)
             }
         } catch (e: Exception) {
@@ -85,8 +87,20 @@ class AppUpdater(private val context: Context, private val hubHttp: () -> String
 
 /** Android's answers about the update: show its Install screen, or say what went wrong. */
 class UpdateReceiver : BroadcastReceiver() {
+    companion object { const val AUTO = "evs.auto" }
+
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        val auto = intent.getBooleanExtra(AUTO, false)
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (auto && status != PackageInstaller.STATUS_SUCCESS) {
+            // Nobody is at the tablet: don't pop up Android's Install screen or an error.
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                if (id >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(id) }
+            }
+            return
+        }
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
