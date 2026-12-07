@@ -42,4 +42,17 @@ class ThumbnailTest {
         fleet.thumbnail("p1", ByteArray(MAX_THUMB_BYTES + 1))
         assertEquals(3, fleet.thumbnail("p1")!!.size)
     }
+
+    @Test
+    fun aRestartedHubNeverReusesAPicturesAddress() {
+        // Browsers keep a picture by its address (?v=version) for an hour: a hub restarted
+        // meanwhile must not hand the same version to a different picture.
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1)
+        val before = Fleet().also { it.tvConnected(TvHello("p1", "onn", "1"), Quiet()); it.thumbnail("p1", jpeg) }
+            .snapshot().single().thumbVersion
+        Thread.sleep(5)
+        val after = Fleet().also { it.tvConnected(TvHello("p1", "onn", "1"), Quiet()); it.thumbnail("p1", jpeg) }
+            .snapshot().single().thumbVersion
+        assertTrue(after > before, "$after after a restart, $before before")
+    }
 }

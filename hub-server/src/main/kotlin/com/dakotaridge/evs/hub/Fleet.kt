@@ -221,7 +221,12 @@ class Fleet(
 
     /** The latest picture of each TV's screen: version (changes with the picture) and JPEG. */
     private val thumbs = HashMap<String, Pair<Long, ByteArray>>()
-    private var thumbCounter = 0L
+    /**
+     * Picture versions go in the pictures' addresses, which browsers and the tablet keep for an
+     * hour: they start from the clock, so a restarted hub never hands out an address an old
+     * picture already had.
+     */
+    private var thumbCounter = System.currentTimeMillis()
     /** When each TV last sent a picture, changed or not (wall clock): a stale one shows on the admin page. */
     private val thumbSeen = HashMap<String, Long>()
 
