@@ -281,14 +281,13 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
     val guest by app.guestInfo.collectAsStateWithLifecycle()
     val theme by app.theme.collectAsStateWithLifecycle()
     val background = parseColor(theme.background, Color.Black)
-    val accent = parseColor(theme.accent, Color(0xFF2563EB))
     Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
         when (standby?.info?.kind) {
             StandbyInfo.Kind.IMAGE -> StandbyImage(standby!!.file)
             StandbyInfo.Kind.VIDEO -> StandbyVideo(standby!!.file)
             null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("EVS Player", color = Color.White, fontSize = 40.sp)
-                Text("Upload a standby logo or video from the tablet", color = Color.Gray, fontSize = 20.sp)
+                Text("Upload a standby logo or video on the hub's admin page", color = Color.Gray, fontSize = 20.sp)
             }
         }
         // How guests share here: readable from a seat, out of the way of the logo.
@@ -304,15 +303,16 @@ private fun StandbyScreen(app: EvsTvApp, connected: Boolean) {
                     Text("Share to this screen", color = Color(0xFF94A3B8), fontSize = 18.sp)
                     host?.let { Text(it, color = Color.White, fontSize = 26.sp) }
                     g.airplay?.let { Text("or AirPlay \u201c$it\u201d", color = Color(0xFFCBD5E1), fontSize = 20.sp) }
-                    Text("Code  $code", color = Color.White, fontSize = 34.sp,
-                        modifier = Modifier.padding(top = 6.dp).background(accent, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 2.dp))
+                    Text("Code  $code", color = Color.White, fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }
-        // Which screen this is, so installers and staff can tell the boxes apart.
+        // Which screen this is, so installers and staff can tell the boxes apart. Just the
+        // name: zones are for the admin page and the tablet.
         placement?.let { p ->
             Text(
-                listOfNotNull(p.name, p.zone).joinToString("  ·  "), color = Color(0xCCFFFFFF), fontSize = 16.sp,
+                p.name, color = Color(0xCCFFFFFF), fontSize = 16.sp,
                 modifier = Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(8.dp),
             )
         }
