@@ -1,0 +1,8 @@
+[Unit]
+Description=EVS hub: change the guest page's name when the admin page asks
+
+[Path]
+PathExists=/var/lib/evs/data/guest-name-requested
+
+[Install]
+WantedBy=multi-user.target

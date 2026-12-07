@@ -1,0 +1,9 @@
+[Unit]
+Description=EVS hub: change the guest page's name (hub-rename.sh)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/evs-hub/hub-rename.sh
+TimeoutStartSec=15min

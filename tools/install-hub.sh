@@ -122,7 +122,7 @@ rm -rf /opt/evs-hub.new
 cp -r "$REPO/hub-server/build/install/hub-server" /opt/evs-hub.new
 install -m 755 "$REPO/tools/hub-cert.sh" "$REPO/tools/dns-record.py" \
   "$REPO/tools/hub-backup.sh" "$REPO/tools/hub-restore.sh" "$REPO/tools/hub-update.sh" \
-  "$REPO/tools/hub-rollback.sh" /opt/evs-hub.new/
+  "$REPO/tools/hub-rollback.sh" "$REPO/tools/hub-rename.sh" /opt/evs-hub.new/
 install -d /opt/evs-hub.new/tools/debloat
 install -m 755 "$REPO/tools/provision-tv.sh" /opt/evs-hub.new/tools/
 install -m 644 "$REPO"/tools/debloat/*.txt /opt/evs-hub.new/tools/debloat/
@@ -139,15 +139,15 @@ rm -rf /opt/evs-hub.old; [ -d /opt/evs-hub ] && mv /opt/evs-hub /opt/evs-hub.old
 mv /opt/evs-hub.new /opt/evs-hub
 
 say "Services"
-install -m 644 "$REPO"/deploy/evs-{hub.service,relay.service,cert.service,cert.timer,backup.service,backup.timer,hub-update.service,hub-update.path} /etc/systemd/system/
+install -m 644 "$REPO"/deploy/evs-{hub.service,relay.service,cert.service,cert.timer,backup.service,backup.timer,hub-update.service,hub-update.path,guest-name.service,guest-name.path} /etc/systemd/system/
 systemctl daemon-reload
 if [ -x /usr/local/bin/mediamtx ]; then
   systemctl enable --quiet evs-relay.service
   systemctl restart evs-relay.service
 fi
-systemctl enable --quiet evs-hub.service evs-cert.timer evs-backup.timer evs-hub-update.path
+systemctl enable --quiet evs-hub.service evs-cert.timer evs-backup.timer evs-hub-update.path evs-guest-name.path
 rm -f /var/lib/evs/data/hub-update-requested   # (this run is the update)
-systemctl start evs-hub-update.path
+systemctl start evs-hub-update.path evs-guest-name.path
 systemctl restart evs-hub.service
 systemctl start evs-cert.timer evs-backup.timer
 

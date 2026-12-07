@@ -7,6 +7,7 @@
 #   sudo /opt/evs-hub/hub-cert.sh             get or renew; restart the hub if it changed
 #   sudo /opt/evs-hub/hub-cert.sh --staging   try against Let's Encrypt's test service first
 #   sudo /opt/evs-hub/hub-cert.sh --force     get a new certificate now
+#   ... --host NAME                           for NAME instead of EVS_PUBLIC_HOST (hub-rename.sh)
 #
 # Settings: EVS_PUBLIC_HOST etc. in /etc/evs/hub.env, provider access in /etc/evs/dns.env.
 # With EVS_DNS_RECORD=auto (Cloudflare, GoDaddy) it also keeps the name's A record
@@ -20,13 +21,15 @@ LEGO="${EVS_LEGO:-lego}"
 GROUP="${EVS_GROUP:-evs}"
 SERVICE="${EVS_SERVICE:-evs-hub.service}"
 
-staging="" force=""
-for a in "$@"; do
-  case "$a" in
+staging="" force="" host_override=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --staging) staging=1 ;;
     --force) force=1 ;;
-    *) sed -n '2,12p' "$0"; exit 2 ;;
+    --host) shift; host_override="${1:-}"; [ -n "$host_override" ] || { echo "--host needs a name" >&2; exit 2; } ;;
+    *) sed -n '2,13p' "$0"; exit 2 ;;
   esac
+  shift
 done
 
 # Read KEY=value lines the way systemd's EnvironmentFile does: nothing is executed.
@@ -45,6 +48,7 @@ load() {
 load "$CONF_DIR/hub.env"
 [ -r "$CONF_DIR/dns.env" ] || { echo "Can't read $CONF_DIR/dns.env (run as root)" >&2; exit 1; }
 load "$CONF_DIR/dns.env"
+[ -n "$host_override" ] && export EVS_PUBLIC_HOST="$host_override"
 
 HOST="${EVS_PUBLIC_HOST:-}"
 if [ -z "$HOST" ]; then echo "EVS_PUBLIC_HOST is empty in $CONF_DIR/hub.env: guest page off, nothing to do."; exit 0; fi

@@ -33,6 +33,8 @@ class AdminContext(
     val hubVersion: String = "dev",
     val certInfo: String? = null,
     val hubUpdate: HubUpdate? = null,
+    /** Changes the guest page's name (as root, through hub-rename.sh). */
+    val guestName: GuestName? = null,
     val alerts: Alerts? = null,
     /** Restarts boxes over adb when their player can't (limited kiosk, older player). */
     val rebooter: Rebooter? = null,
@@ -50,6 +52,7 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class ZonesReq(val zones: List<ZoneInfo>)
 @Serializable private data class PowerReq(val zone: String? = null, val tv: String? = null, val on: Boolean)
 @Serializable private data class ProvisionReq(val ids: List<String>)
+@Serializable data class GuestNameReq(val name: String)
 @Serializable private data class TabletUpdatesReq(val from: String = "", val to: String = "")
 @Serializable data class TabletUpdatesView(val from: String, val to: String)
 @Serializable private data class UpdateTabletsReply(val ok: Boolean, val tablets: Int)
@@ -316,6 +319,17 @@ fun Route.adminRoutes(
         if (!call.allowed()) return@get call.refuse()
         val u = ctx.hubUpdate ?: return@get call.no("Not available on this hub")
         call.json(HubUpdate.Status.serializer(), u.status())
+    }
+    get("/admin/api/hub/guest-name") {
+        if (!call.allowed()) return@get call.refuse()
+        val g = ctx.guestName ?: return@get call.no("Not available on this hub")
+        call.json(GuestName.Status.serializer(), g.status())
+    }
+    post("/admin/api/hub/guest-name") {
+        if (!call.allowed()) return@post call.refuse()
+        val g = ctx.guestName ?: return@post call.no("Not available on this hub")
+        val r = call.body(GuestNameReq.serializer()) ?: return@post call.no("Bad request")
+        call.result(g.request(r.name))
     }
     post("/admin/api/hub/update") {
         if (!call.allowed()) return@post call.refuse()

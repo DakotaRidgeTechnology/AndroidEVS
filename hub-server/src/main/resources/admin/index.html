@@ -316,6 +316,19 @@
     <div><div class="dim">Certificate</div><div id="hubCert"></div></div>
   </div>
   <div class="card">
+    <strong>Guest page address</strong>
+    <p class="dim">The name guests open to share to a screen (now: <span id="gnNow"></span>). Changing it first tries the new
+    name against Let's Encrypt's test service, so a name your DNS key doesn't cover changes nothing. If that passes, the hub
+    points the name at itself, gets the certificate and restarts (1–3 minutes). The DNS key on the hub must cover the new
+    name's domain. Leave the box empty to turn the guest page off.</p>
+    <div class="row">
+      <input id="gnName" placeholder="connect.example.com" style="flex:1" autocomplete="off" spellcheck="false">
+      <button id="gnSave">Change address</button>
+    </div>
+    <div id="gnMsg" class="msg"></div>
+    <pre id="gnLog" class="hidden" style="max-height:18rem;overflow:auto;background:#0b1120;color:#cbd5e1;padding:.6rem;border-radius:6px;font-size:.8rem;white-space:pre-wrap"></pre>
+  </div>
+  <div class="card">
     <strong>Update the hub</strong>
     <p class="dim">Gets the newest hub software from GitHub and installs it. This takes a few minutes; settings and data
     are kept. The hub restarts at the end, and the screens reconnect by themselves.</p>
@@ -432,6 +445,7 @@
     refresh(); pollJob();
     // Is there a newer screen app on GitHub? Shown on the Screens tab.
     api("GET", "apps/check").then(function (a) { if (!a.error) { latestApps = a; if (S) drawUpdateNote(); } }).catch(function () {});
+    checkGuestName();
     if (!polling) polling = setInterval(function () { if (!document.hidden) refresh(); }, 5000);
   }
 
@@ -1106,6 +1120,42 @@
   function drawHub() {
     $("hubVersion").textContent = S.hub.version;
     $("hubCert").textContent = S.hub.certificate || "none (guest page off)";
+    $("gnNow").textContent = S.hub.publicHost || "off";
+  }
+  // ---- the guest page's name ----
+  var gnPolling = null, gnSawRunning = false, gnLost = 0;
+  function gnLog(t) { var p = $("gnLog"); if (!t) return; p.classList.remove("hidden"); p.textContent = t; p.scrollTop = p.scrollHeight; }
+  $("gnSave").onclick = function () {
+    var name = $("gnName").value.trim();
+    if (!confirm(name ? "Change the guest page to " + name + "? If it works, the hub restarts and the screens show the new address."
+                      : "Turn the guest page off? The hub restarts.")) return;
+    api("POST", "hub/guest-name", { name: name }).then(function (r) {
+      if (r.ok === false) return msg("gnMsg", r.message, "err");
+      msg("gnMsg", "Working… (1–3 minutes; this page keeps watching)");
+      $("gnSave").disabled = true; gnSawRunning = false; gnLost = 0;
+      gnPolling = setInterval(pollGuestName, 3000);
+    });
+  };
+  function pollGuestName() {
+    fetch("/admin/api/hub/guest-name", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (u) {
+      if (u.running) { gnSawRunning = true; gnLog(u.log); return; }
+      if (!gnSawRunning && !gnLost) return; // not started yet
+      clearInterval(gnPolling); gnPolling = null; $("gnSave").disabled = false;
+      gnLog(u.log);
+      if (u.last === "ok") { msg("gnMsg", "Done. Reloading this page…", "ok"); setTimeout(function () { location.reload(); }, 2500); }
+      else msg("gnMsg", "Not changed: see the log below.", "err");
+    }).catch(function () {
+      gnLost++; msg("gnMsg", "The hub is restarting…");
+      if (gnLost > 200) { clearInterval(gnPolling); gnPolling = null; $("gnSave").disabled = false; msg("gnMsg", "The hub hasn't come back after 10 minutes: check it (journalctl -u evs-hub -n 50)", "err"); }
+    });
+  }
+  // A change left running (e.g. the page was reloaded during it), or the last one's result.
+  function checkGuestName() {
+    api("GET", "hub/guest-name").then(function (u) {
+      if (u.ok === false) return;
+      if (u.running && !gnPolling) { msg("gnMsg", "Working…"); gnSawRunning = true; $("gnSave").disabled = true; gnPolling = setInterval(pollGuestName, 3000); }
+      else if (u.last === "failed") { msg("gnMsg", "The last change didn't go through" + (u.lastAt ? " (" + new Date(u.lastAt).toLocaleString() + ")" : "") + ":", "err"); gnLog(u.log); }
+    });
   }
   // ---- updating the hub ----
   var hubPolling = null, hubSawRunning = false, hubLost = 0;

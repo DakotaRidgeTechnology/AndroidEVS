@@ -81,7 +81,7 @@ Wi-Fi). The first visit sets the admin password and asks for a one-time setup co
   screens. The page checks when you open it; no token is needed while the repository is
   public. An APK can also be uploaded by hand. The tablet can download its app from
   `http://<hub>:8080/apps/controller-tablet.apk`.
-* **Hub**: version, certificate, password, and **Update the hub**: checks GitHub for new
+* **Hub**: version, certificate, the guest page's address, password, and **Update the hub**: checks GitHub for new
   changes on the hub's branch, lists them, and installs them (`git pull` and
   `install-hub.sh`, run as root by `evs-hub-update.service`; the log shows on the page).
   The same by hand: `sudo /opt/evs-hub/hub-update.sh`. The first time, run
@@ -118,6 +118,12 @@ layout, DNS record and firewall rules: **[docs/NETWORK.md](docs/NETWORK.md)**.
 3. `sudo /opt/evs-hub/hub-cert.sh`: points the name at the hub's LAN address (Cloudflare,
    GoDaddy; others by hand) and gets the certificate. From then on the daily
    `evs-cert.timer` renews it, restarts the hub to load it, and keeps the record correct.
+
+**Changing the name later:** the admin page's **Hub** tab, *Guest page address*. It first
+tries the new name against Let's Encrypt's test service (so a name the DNS key in
+`dns.env` doesn't cover changes nothing), then saves it, gets the certificate and restarts
+the hub; the log shows on the page. Run as root by `evs-guest-name.path`; by hand:
+`sudo /opt/evs-hub/hub-rename.sh connect.example.com` (or `--off`).
 
 GoDaddy only allows its API on some accounts. If it refuses, a one-time CNAME to a free
 Cloudflare zone keeps everything automatic: see NETWORK.md, *GoDaddy without API access*.

@@ -100,6 +100,7 @@ fun main() {
             hubVersion = File(home, "VERSION").takeIf { it.exists() }?.readText()?.trim() ?: "dev",
             certInfo = keyStore?.let { Tls.describe(it) },
             hubUpdate = HubUpdate(home, dataDir, token = { apps.token }, repo = repo),
+            guestName = GuestName(home, dataDir),
             alerts = Alerts(File(dataDir, "alerts.json"), certFile = certFile.takeIf { publicHost != null }, diskDir = mediaDir),
             rebooter = Rebooter(File(System.getenv("EVS_ADB_HOME") ?: stateDir.path)),
         )
