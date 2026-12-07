@@ -88,6 +88,10 @@
 <section data-page="screens">
   <h2>Screens</h2>
   <div class="card">
+    <div id="tvUpdateNote" class="row hidden" style="margin-bottom:.8rem;padding:.6rem .9rem;border-radius:10px;background:rgba(251,191,36,.12);color:#fbbf24">
+      <span id="tvUpdateText" style="flex:1"></span>
+      <button class="small" id="tvUpdateGo"></button>
+    </div>
     <table>
       <thead><tr><th></th><th></th><th>Name</th><th>Zone</th><th>Showing</th><th>Address</th><th>App</th><th></th></tr></thead>
       <tbody id="tvRows"></tbody>
@@ -412,6 +416,8 @@
   function start() {
     $("signin").classList.add("hidden"); $("app").classList.remove("hidden");
     refresh(); pollJob();
+    // Is there a newer screen app on GitHub? Shown on the Screens tab.
+    api("GET", "apps/check").then(function (a) { if (!a.error) { latestApps = a; if (S) drawUpdateNote(); } }).catch(function () {});
     if (!polling) polling = setInterval(function () { if (!document.hidden) refresh(); }, 5000);
   }
 
@@ -434,6 +440,7 @@
     return api("GET", "state").then(function (s) {
       S = s;
       if (!editing) { drawTvs(); drawZones(); }
+      drawUpdateNote();
       drawHdmi(); drawLibrary(); drawDecks(); drawVolWhere();
       drawGuests(); drawLook(); drawApps(s.apps); drawHub();
     }).catch(function () {});
@@ -828,6 +835,29 @@
     return h("label", { class: "row", style: "gap:.3rem" }, [box, h("span", { class: "dim", text: "on guest page" })]);
   }
 
+  // The hub's copy of the screen app ("abc1234"), when it came from a GitHub build.
+  function hubBuild() { var b = S.apps && S.apps.installed; return b && /^[0-9a-f]{7,40}$/.test(b) ? b.slice(0, 7) : null; }
+  // A screen whose app isn't the hub's copy: Update gives it the hub's.
+  function behind(t) {
+    var b = hubBuild(); if (!b || !t.appVersion) return false;
+    var mine = t.appVersion.indexOf("+") < 0 ? "" : t.appVersion.split("+")[1].slice(0, 7);
+    return mine !== b;
+  }
+  // GitHub's newest build, checked once when the page opens (and on Apps & updates).
+  var latestApps = null;
+  function drawUpdateNote() {
+    var note = $("tvUpdateNote"), go = $("tvUpdateGo");
+    var old = S.tvs.filter(function (t) { return t.online && behind(t); });
+    if (latestApps && latestApps.updateAvailable) {
+      $("tvUpdateText").textContent = "A newer screen app is on GitHub (" + build(latestApps.latest, latestApps.latestDate) + ").";
+      go.textContent = "Get it"; go.onclick = function () { document.querySelector('nav button[data-tab=apps]').click(); };
+    } else if (old.length) {
+      $("tvUpdateText").textContent = (old.length === 1 ? old[0].name + " has" : old.length + " screens have") + " an older app than the hub's (" + build(hubBuild()) + ").";
+      go.textContent = "Update all online screens"; go.onclick = function () { $("provAll").click(); };
+    } else { note.classList.add("hidden"); return; }
+    note.classList.remove("hidden");
+  }
+
   function drawTvs() {
     var body = $("tvRows"); body.textContent = "";
     if (!S.tvs.length) body.appendChild(h("tr", {}, [h("td", { colspan: 8, class: "dim", text: "No screens yet. Set one up with tools/provision-tv.sh." })]));
@@ -864,8 +894,9 @@
           t.online && t.displayOn && t.pictureAgeSec != null && t.pictureAgeSec > 60
             ? h("div", { class: "small", style: "color:#fbbf24", text: "picture " + ago(t.pictureAgeSec) + " old" }) : null]),
         h("td", { class: "dim", text: t.address || "–" }),
-        h("td", { class: "dim", title: t.appVersion || "", text: !t.appVersion ? "–"
-          : t.appVersion.indexOf("+") < 0 ? "older build: update" : t.appVersion.split("+")[1] }),
+        h("td", { class: "dim", title: t.appVersion || "" }, [!t.appVersion ? "–"
+          : t.appVersion.indexOf("+") < 0 ? "older build" : t.appVersion.split("+")[1],
+          behind(t) ? h("div", { class: "small", style: "color:#fbbf24", text: "update ready" }) : null]),
         h("td", {}, [actions]),
       ]));
     });
@@ -1005,6 +1036,7 @@
     return "Build " + id.slice(0, 7) + (t ? ", " + t : "");
   }
   function drawApps(a, latest) {
+    if (latest && !a.error) { latestApps = a; if (S) drawUpdateNote(); }
     $("appInstalled").textContent = build(a.installed, a.installedAt) || "None yet";
     $("tokenState").textContent = a.hasToken ? "A token is saved." : "No token saved.";
     if (latest) {
