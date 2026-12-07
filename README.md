@@ -123,7 +123,7 @@ Cloudflare zone keeps everything automatic: see NETWORK.md, *GoDaddy without API
 
 ### Guest sharing
 
-On the page, a guest types the **4-digit code** shown in the corner of the screens' standby
+On the page, a guest types the **4-digit code** shown along the bottom of the screens' standby
 screen, picks a zone or one screen, and shares a **video or photo** from their phone or
 laptop (synced across the zone) or a **link** (YouTube, a video URL, a web page). From a laptop they can also **share their screen** (Chrome, Edge, Firefox,
 Safari): it shows on the chosen screens about half a second behind, until they stop
