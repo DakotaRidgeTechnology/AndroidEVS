@@ -1,8 +1,21 @@
 # AndroidEVS
 
-Synced video and screen control for nine onn 4K Pro Google TV boxes, run from an Android
-tablet. Zones: Perimeter (7), Front desk (1), Conference room (1).
-See **[docs/PLAN.md](docs/PLAN.md)** for the design and roadmap.
+Synced video and screen control for an office's TVs, run from an Android tablet and a small
+always-on hub on the local network. Each TV gets an inexpensive Google TV box running the EVS
+player; the hub keeps them in step and the tablet controls them by zone.
+
+* **Synced playback** across any number of screens: videos, playlists, YouTube, web pages,
+  presentations (PDF drawings, renderings) and HDMI inputs.
+* **Zones and scenes**: group the screens (for example a showcase wall, the front desk and
+  a conference room) and change them all with one tap or on a schedule.
+* **Guests** share a video, photo, link, their screen or AirPlay to the zones you allow,
+  with a daily code.
+* **Front desk**: welcome messages, a branded standby screen, displays on and off by
+  schedule over HDMI-CEC.
+* **Admin page** on the hub for screens, the video library, updates and alerts.
+
+Tested with the onn 4K Pro (Google TV) and an Ubuntu Server mini PC as the hub. See
+**[docs/PLAN.md](docs/PLAN.md)** for the design and roadmap.
 
 ## Build
 
@@ -234,8 +247,8 @@ and *Show on selected*. They are kept in the media
 folder (`library/`), until deleted; the nightly backup leaves them out (`--media` adds them).
 
 **Copies on the boxes:** each screen keeps its own copy of the library's videos and plays
-from it, so a busy network can't stutter a walkthrough and the hub isn't streaming to nine
-screens at once. Copies are fetched in the background after a video is added (what the
+from it, so a busy network can't stutter a walkthrough and the hub isn't streaming to every
+screen at once. Copies are fetched in the background after a video is added (what the
 screen is showing first); until a copy is there, the screen streams from the hub. A box
 always keeps 1.5 GB free, dropping the copies played longest ago; a video deleted from the
 library is deleted from the boxes too.
@@ -332,7 +345,7 @@ HDMI-CEC, as with its remote (provisioning turns this on; screens provisioned be
 | Container | MP4 (`.mp4`), with *faststart* so playback begins at once |
 | Video | **4K TVs:** HEVC (H.265), 3840×2160, 30 fps, 15–25 Mbps. **Safe default:** H.264, 1920×1080, 30 fps, 8–10 Mbps (the TVs upscale it well) |
 | Audio | AAC stereo, or none for a silent wall |
-| Loops | Cut the end to meet the start; the 7 Perimeter TVs stay in sync across loops |
+| Loops | Cut the end to meet the start; the TVs in a zone stay in sync across loops |
 
 The onn 4K Pro decodes H.264, HEVC, VP9 and AV1 in hardware; `tools/hw-check.sh`
 confirms it on the first box. Synced playback is most reliable with files from the hub

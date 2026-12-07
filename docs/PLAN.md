@@ -1,13 +1,15 @@
 # AndroidEVS — plan
 
-Nine onn 4K Pro Google TV boxes (wired Ethernet), controlled from one Android tablet,
-giving an "enterprise" video-sharing experience without enterprise hardware.
+Inexpensive Google TV boxes (wired Ethernet), one per TV, controlled from an Android
+tablet, giving an "enterprise" video-sharing experience without enterprise hardware. Any
+number of TVs, grouped into zones; the zones to start with (renamed, added or removed on
+the admin page):
 
-| Zone | TVs | Default behaviour |
-|---|---|---|
-| Perimeter | 7 | Synced loop of the client's content on a schedule (the showcase) |
-| Front desk | 1 | Welcome / branding loop; tablet can take it over |
-| Conference room | 1 | On demand from the tablet; guests cast here |
+| Zone | Typical behaviour |
+|---|---|
+| Perimeter | Synced loop of the company's content on a schedule (the showcase) |
+| Front desk | Welcome / branding loop; tablet can take it over |
+| Conference room | On demand from the tablet; guests cast here |
 
 ## Core decision: our own player app, not Chromecast
 
@@ -20,7 +22,7 @@ for guests.
 ## Architecture
 
 ```
-Tablet (EVS Control) ──WebSocket──► Hub (always-on box) ◄──WebSocket── 9 × EVS Player
+Tablet (EVS Control) ──WebSocket──► Hub (always-on box) ◄──WebSocket── N × EVS Player
                                     • media library (/media, range requests)
                                     • fleet, zones, assignments
                                     • hub clock for sync
@@ -81,7 +83,7 @@ through its player API (within about 0.1 s, a few seconds after the start); web 
 | Network | Own VLAN for hub, boxes and tablet; guest Wi-Fi separate, allowed only to the hub's 443 ([NETWORK.md](NETWORK.md)) |
 | Content | MP4: HEVC 4K or H.264 1080p, 30 fps (README *Content*); hub-side conversion planned |
 | Hub OS | Ubuntu Server, installed by `tools/install-hub.sh` as a systemd service |
-| Guest page name | `connect.example.com`, changeable in `/etc/evs/hub.env`; Let's Encrypt DNS-01, renewed daily by timer; Cloudflare and GoDaddy also get the A record set automatically |
+| Guest page name | `connect.example.com` (an example), changeable in `/etc/evs/hub.env`; Let's Encrypt DNS-01, renewed daily by timer; Cloudflare and GoDaddy also get the A record set automatically |
 
 ## Hub hardware
 

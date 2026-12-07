@@ -23,8 +23,8 @@ Why a separate network:
   first going through the guest page (which checks the screen code): the relay accepts a
   new stream only when the hub asks for it.
 
-Every box and the hub should be on **wired gigabit**. Nine boxes playing 4K from the hub
-use about 225 Mbps in total; a gigabit switch has plenty of room. Give the hub a DHCP
+Every box and the hub should be on **wired gigabit**. Each box playing 4K from the hub
+uses about 25 Mbps (ten use about 250 Mbps); a gigabit switch has plenty of room. Give the hub a DHCP
 reservation so its address never changes: the DNS record below points at it.
 
 ## Firewall rules
