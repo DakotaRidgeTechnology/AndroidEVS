@@ -50,6 +50,7 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class ZonesReq(val zones: List<ZoneInfo>)
 @Serializable private data class PowerReq(val zone: String? = null, val tv: String? = null, val on: Boolean)
 @Serializable private data class ProvisionReq(val ids: List<String>)
+@Serializable private data class StopReq(val zone: String? = null, val tv: String? = null)
 @Serializable private data class RebootResult(val name: String, val ok: Boolean, val how: String)
 @Serializable private data class RebootReply(val results: List<RebootResult>)
 @Serializable private data class TokenReq(val token: String = "")
@@ -196,6 +197,15 @@ fun Route.adminRoutes(
         val r = call.body(PowerReq.serializer()) ?: return@post call.no("Bad request")
         val target = r.tv?.let { Target.Tv(it) } ?: r.zone?.let { Target.InZone(it) } ?: Target.All
         call.result(if (fleet.setPower(target, r.on) == null) "No online screens there" else null)
+    }
+    // Back to the standby screen: one screen, a zone, or all of them.
+    post("/admin/api/stop") {
+        if (!call.allowed()) return@post call.refuse()
+        val r = call.body(StopReq.serializer()) ?: return@post call.no("Bad request")
+        val target = r.tv?.let { Target.Tv(it) } ?: r.zone?.let { Target.InZone(it) } ?: Target.All
+        val ids = fleet.resolve(target).toSet()
+        if (fleet.snapshot().none { it.online && it.tvId in ids }) return@post call.no("No online screens there")
+        call.result(fleet.handleControl(Message.Stop(target)))
     }
     post("/admin/api/zones") {
         if (!call.allowed()) return@post call.refuse()

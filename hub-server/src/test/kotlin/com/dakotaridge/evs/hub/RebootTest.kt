@@ -74,4 +74,27 @@ class RebootTest {
         // ...and only the other box went over adb.
         assertEquals(1, rebooter.asked.size)
     }
+
+    @Test
+    fun stopSendsAScreenBackToStandby() = testApplication {
+        val dir = Files.createTempDirectory("stop").toFile()
+        val admin = AdminContext(AdminAuth(File(dir, "data")), Apps(File(dir, "apps"), File(dir, "data/github-token")), null, File(dir, "data/settings.json"))
+        val fleet = Fleet()
+        application { hubModule(fleet, dir, StandbyStore(File(dir, "data")), admin = admin) }
+        val setup = client.post("/admin/api/setup") { setBody("""{"code":"${admin.auth.setupCode()}","password":"correct horse"}""") }
+        val cookie = "$ADMIN_COOKIE=" + setup.setCookie().single { it.name == ADMIN_COOKIE }.value
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/admin/api/stop") { setBody("{}") }.status)
+        // Nothing online: said so.
+        assertEquals(HttpStatusCode.BadRequest, client.post("/admin/api/stop") { header(HttpHeaders.Cookie, cookie); setBody("{}") }.status)
+
+        createClient { install(WebSockets) }.webSocket("/ws") {
+            send(Frame.Text(Message.TvConnect(TvHello("p1", "sim", "1")).encode()))
+            while (fleet.snapshot().none { it.online }) kotlinx.coroutines.delay(20)
+            val r = client.post("/admin/api/stop") { header(HttpHeaders.Cookie, cookie); setBody("""{"tv":"p1"}""") }
+            assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+            withTimeout(5000) {
+                while (true) if (decodeMessage((incoming.receive() as Frame.Text).readText()) == Message.StopPlayback) break
+            }
+        }
+    }
 }

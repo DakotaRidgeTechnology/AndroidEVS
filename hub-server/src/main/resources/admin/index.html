@@ -99,6 +99,7 @@
     <div class="row" style="margin-top:.8rem">
       <button class="sec" id="allOn">All displays on</button>
       <button class="sec" id="allOff">All displays off</button>
+      <button class="sec" id="stopAll">Stop all screens</button>
       <span style="flex:1"></span>
       <button class="sec" id="rebootAll">Reboot all online screens</button>
       <button id="provAll">Update all online screens</button>
@@ -872,6 +873,7 @@
       zone.onchange = save;
       var actions = h("div", { class: "row" }, [
         h("button", { class: "sec small", text: "Identify", onclick: function () { api("POST", "tv/identify", { id: t.id }).then(done("Showing its name for 10 s")); } }),
+        h("button", { class: "sec small", text: "Stop", title: "Back to the standby screen", onclick: function () { api("POST", "stop", { tv: t.id }).then(done("Back to standby")); } }),
         h("button", { class: "sec small", text: t.displayOn ? "Display off" : "Display on", onclick: function () { api("POST", "power", { tv: t.id, on: !t.displayOn }).then(done()); } }),
         h("button", { class: "sec small", text: "Update", onclick: function () { provision([t.id]); } }),
         h("button", { class: "sec small", text: "Reboot", onclick: function () {
@@ -933,6 +935,9 @@
   };
   $("allOn").onclick = function () { api("POST", "power", { on: true }).then(done("Displays on")); };
   $("allOff").onclick = function () { api("POST", "power", { on: false }).then(done("Displays off")); };
+  $("stopAll").onclick = function () {
+    if (confirm("Stop what every screen is showing and go back to the standby screen?")) api("POST", "stop", {}).then(done("All screens back to standby"));
+  };
 
   var jobTimer = null;
   function pollJob() {
