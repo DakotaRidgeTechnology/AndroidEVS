@@ -264,14 +264,24 @@ private fun Header(
             TextButton(onClick = { youTubeOpen.value = true }) { Text("YouTube") }
             TextButton(onClick = { welcomeOpen.value = true }) { Text(if (state.welcomes.isEmpty()) "Welcome" else "Welcome (${state.welcomes.size})") }
             TextButton(onClick = { soundOpen.value = true }) { Text("Sound") }
-            TextButton(onClick = { compact.value = !compact.value }) { Text(if (compact.value) "Large" else "Compact") }
             TextButton(onClick = { schedulesOpen.value = true }) { Text("Schedule") }
-            TextButton(onClick = { editing.value = true; clearSelection() }) { Text("Edit layout") }
-            TextButton(onClick = { adminOpen.value = true }) { Text("Admin") }
-            HubAddressButton(state, actions)
+            // The rarely used ones, so the header never wraps (room for "Update app").
+            var more by remember { mutableStateOf(false) }
+            val hubOpen = remember { mutableStateOf(false) }
+            Box {
+                TextButton(onClick = { more = true }) { Text("More ▾", maxLines = 1, softWrap = false) }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text(if (compact.value) "Large tiles" else "Compact tiles") },
+                        onClick = { compact.value = !compact.value; more = false })
+                    DropdownMenuItem(text = { Text("Edit layout") }, onClick = { editing.value = true; clearSelection(); more = false })
+                    DropdownMenuItem(text = { Text("Admin") }, onClick = { adminOpen.value = true; more = false })
+                    DropdownMenuItem(text = { Text("Hub and this tablet…") }, onClick = { hubOpen.value = true; more = false })
+                }
+            }
+            HubAddressDialog(state, actions, hubOpen)
             state.update?.let { u ->
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = actions::updateApp, enabled = !u.busy) { Text(if (u.busy) "Updating…" else "Update app") }
+                Button(onClick = actions::updateApp, enabled = !u.busy) { Text(if (u.busy) "Updating…" else "Update app", maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -752,11 +762,9 @@ private fun Modifier.standbyLogo(logo: androidx.compose.ui.graphics.ImageBitmap)
 
 /** Set the hub address by hand when it can't be found automatically. */
 @Composable
-private fun HubAddressButton(state: ControlUiState, actions: ControlActions) {
-    val hubUrl = state.hubUrl
-    var open by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    TextButton(onClick = { text = hubUrl; open = true }) { Text("Hub…") }
+private fun HubAddressDialog(state: ControlUiState, actions: ControlActions, openState: MutableState<Boolean>) {
+    var open by openState
+    var text by remember(open) { mutableStateOf(state.hubUrl) }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Text("Hub address") },

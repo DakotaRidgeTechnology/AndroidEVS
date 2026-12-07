@@ -46,7 +46,7 @@ In this order, on the router or firewall that joins the networks:
 so nothing outside ever connects in.
 
 If the tablet has to stay on office Wi-Fi rather than the screens Wi-Fi, keep rule 3 and set
-the hub address on the tablet by hand (*Hub…* on the dashboard). Automatic discovery
+the hub address on the tablet by hand (*More → Hub and this tablet…* on the dashboard). Automatic discovery
 doesn't cross networks.
 
 ## The guest page name: `connect.example.com`

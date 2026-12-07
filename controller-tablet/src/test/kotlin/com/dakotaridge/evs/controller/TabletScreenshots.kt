@@ -78,6 +78,7 @@ class TabletScreenshots {
     }
 
     @Test fun dashboard() = shot("tablet-1-dashboard", connected)
+    @Test fun headerWithUpdate() = shot("tablet-update-offer", connected.copy(update = AppUpdateOffer(42)))
 
     @Test fun sendYouTubeToSelected() = shot(
         "tablet-2-send-youtube", connected,

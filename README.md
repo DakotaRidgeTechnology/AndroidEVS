@@ -317,7 +317,7 @@ remote). Boxes set up without `--streaming`, the default, keep them off and the 
 nothing there. Sign in to each app once with the remote. Check that each service's terms
 allow showing it in your office.
 
-**Locking down the tablet** (on the wall, or where clients can reach it). Under *Hub…*:
+**Locking down the tablet** (on the wall, or where clients can reach it). Under *More → Hub and this tablet…*:
 * **Keep the screen on while charging**, for a tablet on a wall mount with power.
 * **Home screen…** opens Android's choice of home app: pick *EVS Control*. It then opens
   at power-on and Home always comes back to it. Android's settings stay reachable from the
@@ -334,7 +334,7 @@ page inside the app: the same page, behind the same password. *Close* (or Back f
 first page) signs out, so the tablet never stays signed in.
 
 **Updating the tablet app:** when the hub has a newer build (after *Apps & updates* on the
-admin page), **Update app** appears at the top of the tablet's screen. *Hub…* shows the
+admin page), **Update app** appears at the top of the tablet's screen. *More → Hub and this tablet…* shows the
 app's build and has *Check for updates* to ask straight away.
 Tablets also update by themselves, but only after hours: inside the window set under
 *Apps & updates → Tablet updates* (22:00–05:00 by default, the tablet's own clock), they
@@ -451,7 +451,7 @@ Each box takes about five minutes.
      the lists can be tuned for the onn firmware.
 5. Re-run the script after the first reboot: the stock home screen is only disabled
    once the player is confirmed as home. Running it again is always safe.
-6. On the tablet, tap **Edit layout**, tap the new TV (under *Unassigned*), name it and
+6. On the tablet, tap **More → Edit layout**, tap the new TV (under *Unassigned*), name it and
    pick its zone. Or give both when provisioning and skip this step:
    `tools/provision-tv.sh 192.168.1.58 --name "Perimeter 8" --zone Perimeter`.
    The zones to start with are Perimeter, Front desk and Conference room. A zone named
@@ -463,7 +463,7 @@ HDMI-CEC, its standby/network behaviour and whether it can be provisioned.
 
 ### Changing the setup: zones, adding, removing and arranging TVs
 
-Nothing about the office is fixed in code: on the tablet, **Edit layout** shows every zone
+Nothing about the office is fixed in code: on the tablet, **More → Edit layout** shows every zone
 and TV, and changes apply to the hub at once (saved in `EVS_DATA_DIR`).
 
 * **Add a zone:** *+ Add zone*, e.g. "Break room". **Rename / Move left / Move right /
