@@ -34,7 +34,7 @@ hardware acceleration, so they test behaviour, not speed or video smoothness.
   within 30 min after a hub restart, and survive restarts (unit-tested).
 * Hub restart: all 9 TVs + tablet reconnect in ~1.3 s (resilience test).
 
-## Guest page over HTTPS (connect.example.com)
+## Guest page over HTTPS (the office's guest page name)
 
 Tested here:
 * The real hub (Netty) served the guest page over HTTPS with a certificate the script
@@ -62,7 +62,7 @@ Tested here:
   With GoDaddy refusing, it stops with a pointer to the CNAME fallback.
 
 Confirmed on the real hub (Ubuntu, lego 5.9.0, Cloudflare): staging run, then a real
-Let's Encrypt certificate for connect.example.com. The DNS record was created
+Let's Encrypt certificate for the guest page name. The DNS record was created
 automatically, and the page loads with a padlock on a phone on the LAN.
 
 Not tested here:
