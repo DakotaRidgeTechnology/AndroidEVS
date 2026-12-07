@@ -13,6 +13,7 @@ has a new ID; the ones below are the new IDs.
 | stable-2026-12-06b | `a692181` | 2026-12-06 | Open app (streaming apps), welcome messages, presentations (PDF drawings), tablet lockdown. Tablet still has the Standby button. |
 | stable-2026-12-06c | `d8760cd` | 2026-12-06 | As above, with the standby screen changed on the admin page only (tablet button and open upload address removed). |
 | stable-2026-12-07 | `04cdc0a` | 2026-12-07 | As above, plus the YouTube browser on the tablet, the general README, and the history without the domain. Apps from `04cdc0a`. |
+| stable-2026-12-07b | `db9e27f` | 2026-12-07 | As above, plus Reboot on the admin page, the guest strip along the bottom of the standby screen (name at the top right), update notes and picture ages on the Screens tab, and current screen pictures after a hub restart. Apps from `f54c5fc`. |
 
 ## Making one
 
