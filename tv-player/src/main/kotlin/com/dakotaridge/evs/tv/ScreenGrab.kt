@@ -23,7 +23,7 @@ import kotlin.coroutines.resume
 /**
  * A small picture of what this screen shows, for the tablet's tiles and the admin page: taken
  * a few seconds after the screen changes and every 10 s, and sent to the hub (which passes it
- * on only when it differs). Only this app's own window can be pictured: while another app
+ * on only when it differs). Not during live video: see [send]. Only this app's own window can be pictured: while another app
  * is in front (a guest casting) nothing is sent, and the tablet says so instead.
  */
 object ScreenGrab {
@@ -62,6 +62,10 @@ object ScreenGrab {
     private suspend fun send(activity: Activity, app: EvsTvApp): String? {
         if (!app.power.isOn) return "the box is asleep"
         if (!app.hub.connected.value) return "not connected to the hub"
+        // Live video (HDMI inputs, AirPlay, shared screens) plays in a WebView: copying the
+        // window makes it draw an extra frame mid-stream, and the picture hitched every 10 s.
+        // The hub takes the picture of its HDMI inputs itself.
+        if (app.engine.screen.value is Screen.Live) return "live video (the hub takes the picture)"
         // A copy that never answers must not stop the pictures for good.
         val bitmap = withTimeoutOrNull(5_000) { take(activity) } ?: return "PixelCopy gave no picture in time (video=${video != null})"
         val b64 = withContext(Dispatchers.Default) {

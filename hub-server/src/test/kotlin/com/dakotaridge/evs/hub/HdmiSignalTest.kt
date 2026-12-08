@@ -35,4 +35,23 @@ class HdmiSignalTest {
         f.writeBytes(ByteArray(10)); f.setLastModified(now)
         assertNull(h.signal("hdmi-1"), "half written")
     }
+
+    @Test
+    fun theScreensPictureComesFromTheHubsOwnCopy() {
+        val dir = Files.createTempDirectory("hdmipic").toFile()
+        var now = 100_000L
+        val h = HdmiInputs(namesFile = File(dir, "hdmi-names.json"), clock = { now })
+        val f = File(dir, "hdmi/hdmi-1.jpg").apply { parentFile.mkdirs() }
+        assertNull(h.picture("hdmi-1"), "not running")
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3, 0xFF.toByte(), 0xD9.toByte())
+        f.writeBytes(jpeg); f.setLastModified(now)
+        assertTrue(jpeg.contentEquals(h.picture("hdmi-1")))
+        f.writeBytes(jpeg.copyOf(5)); f.setLastModified(now)
+        assertNull(h.picture("hdmi-1"), "half written")
+        f.writeBytes(jpeg); f.setLastModified(now); now += 6_000
+        assertNull(h.picture("hdmi-1"), "stale")
+        // The pipeline makes it: tee'd off the input, next to the signal check.
+        val cmd = h.command(HdmiInputs.Card("hdmi-1", "1-2", "/dev/video0", "Card", null), sound = false).joinToString(" ")
+        assertTrue(cmd.contains("jpegenc") && cmd.contains("location=${f.path}"), cmd)
+    }
 }

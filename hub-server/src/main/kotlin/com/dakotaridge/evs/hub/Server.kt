@@ -117,6 +117,7 @@ fun Application.hubModule(
             var cards = emptyList<HdmiInputs.Card>()
             val flat = HashMap<String, Int>()
             var scannedAt = 0L
+            var tick = 0
             while (true) {
                 runCatching {
                     val shown = fleet.snapshot().filter { it.online }
@@ -137,6 +138,13 @@ fun Application.hubModule(
                         val flatFor = if (s == false) (flat[id] ?: 0) + 1 else 0
                         flat[id] = flatFor
                         fleet.liveSignal(id, flatFor < 2)
+                    }
+                    // The picture on the tablet's tiles and the admin page, for screens showing an
+                    // input: from the hub's own copy (the boxes don't take one during live video).
+                    if (++tick % 2 == 0) for (tv in fleet.snapshot()) {
+                        if (!tv.online) continue
+                        val id = (tv.playback.source as? com.dakotaridge.evs.protocol.MediaSource.LiveStream)?.path?.takeIf(HdmiInputs::isInput) ?: continue
+                        hdmi.picture(id)?.let { fleet.thumbnail(tv.tvId, it) }
                     }
                 }.onFailure { this@hubModule.environment.log.warn("HDMI inputs: {}", it.message) }
                 delay(1_000)

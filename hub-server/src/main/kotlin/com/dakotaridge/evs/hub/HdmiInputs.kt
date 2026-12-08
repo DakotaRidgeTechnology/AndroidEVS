@@ -132,7 +132,12 @@ class HdmiInputs(
             // The picture check: 160x90 grey, twice a second, overwriting one file (see signal()).
             (if (thumbDir != null) " pic. ! queue leaky=downstream max-size-buffers=2 ! videorate drop-only=true " +
                 "! video/x-raw,framerate=2/1 ! videoscale ! video/x-raw,width=$THUMB_W,height=$THUMB_H ! videoconvert " +
-                "! video/x-raw,format=GRAY8 ! multifilesink location=${thumbFile(card.id)} async=false sync=false" else "")
+                "! video/x-raw,format=GRAY8 ! multifilesink location=${thumbFile(card.id)} async=false sync=false" +
+                // The screens' picture for the tablet and admin page, every 2 s: taken here, so the
+                // boxes don't copy their own screen mid-video (that made the live picture hitch).
+                " pic. ! queue leaky=downstream max-size-buffers=2 ! videorate drop-only=true ! video/x-raw,framerate=1/2 " +
+                "! videoscale ! video/x-raw,width=$PIC_W,height=$PIC_H ! jpegenc quality=70 " +
+                "! multifilesink location=${pictureFile(card.id)} async=false sync=false" else "")
         // provide-clock=false: the pipeline runs on the system clock. With the card's sound as
         // the clock (GStreamer's default), it advanced in jumps, every video frame between two
         // jumps got the same time, and videorate kept one of them: about 1 fps reached the TVs.
@@ -145,6 +150,16 @@ class HdmiInputs(
     }
 
     private fun thumbFile(id: String) = File(thumbDir, "$id.gray")
+    private fun pictureFile(id: String) = File(thumbDir, "$id.jpg")
+
+    /** Input [id]'s latest picture (JPEG, at most 5 s old), or null. */
+    fun picture(id: String): ByteArray? {
+        val f = thumbDir?.let { pictureFile(id) } ?: return null
+        if (!f.exists() || clock() - f.lastModified() > 5_000) return null
+        // multifilesink rewrites the file in place: only a whole JPEG (ends with FF D9) counts.
+        return runCatching { f.readBytes() }.getOrNull()
+            ?.takeIf { it.size > 4 && it[0] == 0xFF.toByte() && it[1] == 0xD8.toByte() && it[it.size - 2] == 0xFF.toByte() && it[it.size - 1] == 0xD9.toByte() }
+    }
 
     /**
      * Has input [id] a picture? False when its last frame (at most 3 s old) is flat (the
@@ -221,6 +236,8 @@ class HdmiInputs(
         fun isInput(path: String) = path.matches(Regex("hdmi-\\d+"))
         const val THUMB_W = 160
         const val THUMB_H = 90
+        const val PIC_W = 480
+        const val PIC_H = 270
 
         /** No detail at all: every pixel within a few levels of the others (noise allowed). */
         fun isFlat(px: ByteArray): Boolean {
