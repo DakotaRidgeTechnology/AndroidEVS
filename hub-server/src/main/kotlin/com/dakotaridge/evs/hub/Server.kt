@@ -77,6 +77,7 @@ fun Application.hubModule(
         }
     }
     guestPort?.let { guestPortGuard(it) }
+    sameOriginGuard()
     // The screens show the guest page and code only when guests can reach the page.
     val shownHost = publicHost?.takeIf { guestPort != null }
     // AirPlay needs the relay too; whether the relay is up is checked as it goes.
@@ -162,6 +163,9 @@ fun Application.hubModule(
     install(WebSockets) {
         pingPeriod = 15.seconds
         timeout = 30.seconds
+        // The largest real message is a screen picture (~60 KB): a bigger frame is refused,
+        // not read into memory.
+        maxFrameSize = 4L * 1024 * 1024
     }
     install(PartialContent) // lets the TVs' players seek within media files
     launch {

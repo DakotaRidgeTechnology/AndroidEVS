@@ -78,12 +78,13 @@ class GuestNameTest {
             return ProcessBuilder("bash", File(bin, "hub-rename.sh").path).apply {
                 environment()["EVS_CONF_DIR"] = conf.path
                 environment()["EVS_DATA_DIR_ROOT"] = data.path
+                environment()["EVS_STATUS_DIR"] = File(dir, "status").path
                 environment()["PATH"] = bin.path + ":" + System.getenv("PATH")
                 environment()["FAIL_ON"] = failOn
                 redirectErrorStream(true)
             }.start().waitFor()
         }
-        fun status() = File(data, "guest-name.status").readText().substringBefore(" ")
+        fun status() = File(dir, "status/guest-name.status").readText().substringBefore(" ")
 
         env.writeText("EVS_PORT=8080\nEVS_PUBLIC_HOST=old.example.com\nEVS_HTTPS_PORT=443\n")
         assertEquals(0, run("new.example.com"))
@@ -96,16 +97,28 @@ class GuestNameTest {
         assertEquals(1, run("other.example.org", failOn = "--staging"))
         assertEquals("failed", status())
         assertTrue(env.readText().contains("EVS_PUBLIC_HOST=new.example.com\n"))
-        assertTrue(File(data, "guest-name.log").readText().contains("nothing was changed"))
+        assertTrue(File(dir, "status/guest-name.log").readText().contains("nothing was changed"))
 
         // The real one fails: the old name comes back.
         assertEquals(1, run("third.example.com", failOn = "--force"))
         assertTrue(env.readText().contains("EVS_PUBLIC_HOST=new.example.com\n"))
-        assertTrue(File(data, "guest-name.log").readText().contains("back to new.example.com"))
+        assertTrue(File(dir, "status/guest-name.log").readText().contains("back to new.example.com"))
 
         // Something that isn't a host name never reaches hub.env or hub-cert.sh.
         assertEquals(1, run("x.com; rm -rf /"))
         assertFalse(File(dir, "calls").exists())
+
+        // A request that's a link (the hub's user pointing at a root file) is never read.
+        val secret = File(dir, "secret").apply { writeText("root:only\n") }
+        java.nio.file.Files.createSymbolicLink(File(data, "guest-name-requested").toPath(), secret.toPath())
+        File(dir, "calls").delete()
+        ProcessBuilder("bash", File(bin, "hub-rename.sh").path).apply {
+            environment()["EVS_CONF_DIR"] = conf.path; environment()["EVS_DATA_DIR_ROOT"] = data.path
+            environment()["EVS_STATUS_DIR"] = File(dir, "status").path; environment()["PATH"] = bin.path + ":" + System.getenv("PATH")
+        }.start().waitFor()
+        assertFalse(File(dir, "calls").exists())
+        assertFalse(File(dir, "status/guest-name.log").readText().contains("root:only"))
+        assertEquals("root:only\n", secret.readText())
 
         // Empty: guest page off.
         assertEquals(0, run(""))

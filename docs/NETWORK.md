@@ -14,8 +14,11 @@ without any port being opened to the internet.
 
 Why a separate network:
 
-* The hub has no login yet. Anyone who can reach port 8080 can control every TV, so only
-  the screens network (and, optionally, the office) can reach it.
+* The admin page has a password, but the tablet's and the boxes' connection (port 8080)
+  doesn't: any device that can reach it can control every TV, so only the screens network
+  (and, optionally, the office) can reach it. Web pages can't use it: the hub refuses
+  requests from other sites, so a guest's link on a screen or a site open in an office
+  browser can't drive the hub.
 * The tablet and boxes find the hub by themselves (mDNS works within one network).
 * Guests can only reach the guest page. The hub serves nothing else on 443: the control
   API, the TV connections and the media library all answer 404 there (tested).

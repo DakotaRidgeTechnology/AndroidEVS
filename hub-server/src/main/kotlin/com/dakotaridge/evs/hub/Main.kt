@@ -17,6 +17,8 @@ fun main() {
     val log = LoggerFactory.getLogger("evs-hub")
     val port = System.getenv("EVS_PORT")?.toIntOrNull() ?: 8080
     val dataDir = File(System.getenv("EVS_DATA_DIR") ?: "data")
+    // What the root helpers report (hub-update.sh, hub-rename.sh): root's folder on a hub.
+    val statusDir = File(System.getenv("EVS_STATUS_DIR") ?: "/var/log/evs").takeIf { it.isDirectory } ?: dataDir
     val mediaDir = File(System.getenv("EVS_MEDIA_DIR") ?: "media").apply { mkdirs() }
 
     val fleet = Fleet(assignmentsFile = File(dataDir, "tv-assignments.json"))
@@ -99,8 +101,8 @@ fun main() {
             settingsFile = File(dataDir, "settings.json"),
             hubVersion = File(home, "VERSION").takeIf { it.exists() }?.readText()?.trim() ?: "dev",
             certInfo = keyStore?.let { Tls.describe(it) },
-            hubUpdate = HubUpdate(home, dataDir, token = { apps.token }, repo = repo),
-            guestName = GuestName(home, dataDir),
+            hubUpdate = HubUpdate(home, dataDir, token = { apps.token }, repo = repo, statusDir = statusDir),
+            guestName = GuestName(home, dataDir, statusDir),
             alerts = Alerts(File(dataDir, "alerts.json"), certFile = certFile.takeIf { publicHost != null }, diskDir = mediaDir),
             rebooter = Rebooter(File(System.getenv("EVS_ADB_HOME") ?: stateDir.path)),
         )

@@ -30,6 +30,36 @@ fun Application.guestPortGuard(guestPort: Int) {
     }
 }
 
+/**
+ * Browsers say which page a request comes from (Origin). The hub's own pages (admin, guest)
+ * are same-origin; the TV and tablet apps send no Origin. Anything else is a web page
+ * somewhere trying to drive the hub: a guest's link playing on a TV, or a site open in an
+ * office browser. Refused for the control WebSocket and every API call that changes something.
+ */
+fun Application.sameOriginGuard() {
+    intercept(ApplicationCallPipeline.Plugins) {
+        val p = call.request.path()
+        val changes = p == "/ws" || (call.request.httpMethod != HttpMethod.Get && call.request.httpMethod != HttpMethod.Head &&
+            (p.startsWith("/api/") || p.startsWith("/admin/api/") || p.startsWith("/guest/api/")))
+        if (!changes) return@intercept
+        val origin = call.request.headers[io.ktor.http.HttpHeaders.Origin] ?: return@intercept
+        if (!sameOrigin(origin, call.request.headers[io.ktor.http.HttpHeaders.Host])) {
+            call.respondText("Not allowed from another site", status = HttpStatusCode.Forbidden)
+            finish()
+        }
+    }
+}
+
+/** Is [origin] (scheme://host[:port], or "null") the site at [host] (the Host header)? */
+internal fun sameOrigin(origin: String, host: String?): Boolean {
+    if (host.isNullOrBlank()) return false
+    val authority = runCatching { java.net.URI(origin) }.getOrNull()?.takeIf { it.scheme == "http" || it.scheme == "https" }?.rawAuthority
+        ?: return false
+    fun norm(a: String, scheme: String?) = a.lowercase().removeSuffix(if (scheme == "https") ":443" else ":80")
+    val scheme = runCatching { java.net.URI(origin).scheme }.getOrNull()
+    return norm(authority, scheme) == norm(host, scheme)
+}
+
 private val guestTemplate: String by lazy {
     object {}.javaClass.getResource("/guest/index.html")!!.readText()
 }

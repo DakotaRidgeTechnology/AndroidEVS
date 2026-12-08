@@ -302,7 +302,16 @@ class Fleet(
     fun statusReport(tvId: String, playback: PlaybackState) {
         val entry = tvs[tvId] ?: return
         entry.lastSeen = now()
-        entry.status = entry.status.copy(playback = playback, online = entry.peer != null)
+        val before = entry.status
+        entry.status = before.copy(playback = playback, online = entry.peer != null)
+        // Live video other than an HDMI input (AirPlay, a shared screen): the box sends no
+        // picture then and the hub has none of its own, so drop the old one rather than show it.
+        val live = (playback.source as? MediaSource.LiveStream)?.path
+        val dropped = live != null && !HdmiInputs.isInput(live) && thumbs.remove(tvId) != null
+        // Each TV reports every second. Tell the tablets only what they'd see change, not the
+        // position ticking on (they don't show it) or the live stats (the admin page polls those).
+        fun PlaybackState.shown() = copy(positionMs = 0, atHubMs = 0, liveStats = null)
+        if (!dropped && before.online == entry.status.online && before.playback.shown() == playback.shown()) return
         broadcastFleet()
     }
 

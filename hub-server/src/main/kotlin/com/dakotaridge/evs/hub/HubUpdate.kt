@@ -31,6 +31,8 @@ class HubUpdate(
     private val token: () -> String?,
     private val repo: String = "DakotaRidgeTechnology/AndroidEVS",
     private val api: String = "https://api.github.com",
+    /** Where hub-update.sh (root) reports: /var/log/evs on a hub. */
+    private val statusDir: File = dataDir,
 ) {
     @Serializable
     data class Status(
@@ -51,8 +53,10 @@ class HubUpdate(
     )
 
     private val flag get() = File(dataDir, "hub-update-requested")
-    private val statusFile get() = File(dataDir, "hub-update.status")
-    private val logFile get() = File(dataDir, "hub-update.log")
+    // From root's folder; an updater from before it (the update that brings this) wrote here.
+    private fun reported(name: String) = File(statusDir, name).takeIf { it.exists() } ?: File(dataDir, name)
+    private val statusFile get() = reported("hub-update.status")
+    private val logFile get() = reported("hub-update.log")
     private fun read(name: String) = File(home, name).takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { null }
 
     val available: Boolean get() = File(home, "hub-update.sh").exists() && read("COMMIT") != null && read("BRANCH") != null

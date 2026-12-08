@@ -10,7 +10,12 @@ import java.io.File
  * hub-rename.sh, which tries the name against Let's Encrypt's test service, saves it, gets
  * the certificate and restarts the hub, logging to guest-name.log.
  */
-class GuestName(private val home: File, private val dataDir: File) {
+class GuestName(
+    private val home: File,
+    private val dataDir: File,
+    /** Where hub-rename.sh (root) reports: /var/log/evs on a hub. */
+    private val statusDir: File = dataDir,
+) {
     @Serializable
     data class Status(
         val available: Boolean,
@@ -22,8 +27,8 @@ class GuestName(private val home: File, private val dataDir: File) {
     )
 
     private val flag get() = File(dataDir, "guest-name-requested")
-    private val statusFile get() = File(dataDir, "guest-name.status")
-    private val logFile get() = File(dataDir, "guest-name.log")
+    private val statusFile get() = File(statusDir, "guest-name.status")
+    private val logFile get() = File(statusDir, "guest-name.log")
 
     val available: Boolean get() = File(home, "hub-rename.sh").exists()
 

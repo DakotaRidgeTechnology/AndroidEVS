@@ -80,6 +80,9 @@ id evs >/dev/null 2>&1 || useradd --system --home-dir /var/lib/evs --shell /usr/
 # HDMI capture cards are video and sound devices.
 usermod -aG video,audio evs
 install -d -o evs -g evs /var/lib/evs /var/lib/evs/data /var/lib/evs/media /var/lib/evs/apps /var/lib/evs/provision-reports
+# What the root helpers (hub-update.sh, hub-rename.sh) report to the admin page: root's folder,
+# readable by the hub, so root never writes where the hub's own user could plant a link.
+install -d -m 750 -g evs /var/log/evs
 # The admin page re-provisions boxes with adb as the hub's user: give it the installer's adb
 # key, which the boxes set up from this machine already trust (no prompt on the TV).
 user_home="$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)"

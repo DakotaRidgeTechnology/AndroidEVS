@@ -13,6 +13,7 @@ import io.ktor.server.request.receiveChannel
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
+import io.ktor.server.plugins.origin
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
@@ -161,14 +162,14 @@ fun Route.adminRoutes(
     post("/admin/api/setup") {
         val r = call.body(SetupReq.serializer()) ?: return@post call.no("Bad request")
         // First time: the setup code. Later: the current password.
-        when (val res = ctx.auth.setPassword(r.password, if (ctx.auth.hasPassword) r.old else r.code)) {
+        when (val res = ctx.auth.setPassword(r.password, if (ctx.auth.hasPassword) r.old else r.code, call.request.origin.remoteHost)) {
             is AdminAuth.Result.Ok -> { call.session(res.session); call.ok() }
             is AdminAuth.Result.Refused -> call.no(res.message, HttpStatusCode.Forbidden)
         }
     }
     post("/admin/api/login") {
         val r = call.body(LoginReq.serializer()) ?: return@post call.no("Bad request")
-        when (val res = ctx.auth.login(r.password)) {
+        when (val res = ctx.auth.login(r.password, call.request.origin.remoteHost)) {
             is AdminAuth.Result.Ok -> { call.session(res.session); call.ok() }
             is AdminAuth.Result.Refused -> call.no(res.message, HttpStatusCode.Forbidden)
         }
@@ -275,7 +276,7 @@ fun Route.adminRoutes(
     put("/admin/api/standby") {
         if (!call.allowed()) return@put call.refuse()
         val type = call.request.headers[HttpHeaders.ContentType] ?: ""
-        val name = call.request.headers["X-File-Name"]?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) } ?: "standby"
+        val name = call.fileName() ?: "standby"
         try {
             fleet.standby = standby.save(type, name, call.receiveChannel())
             call.ok()
@@ -392,7 +393,7 @@ fun Route.adminRoutes(
     put("/admin/api/library") {
         if (!call.allowed()) return@put call.refuse()
         val lib = library ?: return@put call.no("The video library is off on this hub")
-        val name = call.request.headers["X-File-Name"]?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) } ?: "Video"
+        val name = call.fileName() ?: "Video"
         try {
             lib.add(call.request.headers[HttpHeaders.ContentType] ?: "", name, call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull(), call.receiveChannel())
             call.ok()
@@ -437,7 +438,7 @@ fun Route.adminRoutes(
     put("/admin/api/decks") {
         if (!call.allowed()) return@put call.refuse()
         val store = decks ?: return@put call.no("Presentations are off on this hub")
-        val name = call.request.headers["X-File-Name"]?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) } ?: "Presentation"
+        val name = call.fileName() ?: "Presentation"
         val type = (call.request.headers[HttpHeaders.ContentType] ?: "").substringBefore(';').trim().lowercase()
         val length = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
         try {
@@ -492,7 +493,7 @@ fun Route.adminRoutes(
         val a = ctx.alerts ?: return@put call.no("Alerts are off on this hub")
         val r = call.body(AlertSettings.serializer()) ?: return@put call.no("Bad request")
         if (r.webhookUrl.isNotBlank() && !(r.webhookUrl.startsWith("https://") || r.webhookUrl.startsWith("http://")))
-            return@put call.no("The web hook must be an https:// address")
+            return@put call.no("The web hook must be a web address (https://…)")
         a.save(r); call.ok()
     }
     post("/admin/api/alerts/test") {
@@ -626,6 +627,10 @@ private fun Route.programRoutes(
         try { programs.setSchedules(list); call.ok() } catch (e: IllegalArgumentException) { call.no(e.message ?: "Not accepted") }
     }
 }
+
+/** The file name the page sent (URL-encoded in X-File-Name); as sent if it doesn't decode. */
+private fun ApplicationCall.fileName(): String? =
+    request.headers["X-File-Name"]?.let { runCatching { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.getOrDefault(it) }
 
 private suspend fun <T> ApplicationCall.body(s: kotlinx.serialization.KSerializer<T>): T? =
     runCatching { ajson.decodeFromString(s, receiveText()) }.getOrNull()

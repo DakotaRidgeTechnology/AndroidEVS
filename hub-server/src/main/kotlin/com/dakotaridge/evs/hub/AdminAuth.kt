@@ -28,7 +28,9 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
     private val sessions: HashMap<String, Long> = sessionFile?.takeIf { it.exists() }?.let { f ->
         runCatching { HashMap(Json.decodeFromString(SESSIONS, f.readText())) }.getOrNull()
     } ?: HashMap()
-    private val failures = ArrayList<Long>()
+    /** Wrong passwords by address (times), and from everywhere. */
+    private val failures = HashMap<String, MutableList<Long>>()
+    private val allFailures = ArrayList<Long>()
 
     val hasPassword: Boolean @Synchronized get() = stored != null
 
@@ -51,10 +53,10 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
 
     /** First-time setup, or a change of password (which needs the old one, or the setup code). */
     @Synchronized
-    fun setPassword(new: String, proof: String): Result {
-        if (tooMany()) return Result.Refused("Too many tries: wait a few minutes")
+    fun setPassword(new: String, proof: String, from: String = ""): Result {
+        if (tooMany(from)) return Result.Refused("Too many tries: wait a few minutes")
         val ok = proof.trim().equals(setupCode(), ignoreCase = true) || (stored != null && matches(proof))
-        if (!ok) { failures += clock(); return Result.Refused(if (stored == null) "That's not the setup code" else "Wrong password") }
+        if (!ok) { failed(from); return Result.Refused(if (stored == null) "That's not the setup code" else "Wrong password") }
         if (new.length < 8) return Result.Refused("Use at least 8 characters")
         val salt = ByteArray(16).also(random::nextBytes)
         stored = Stored(b64(salt), b64(hash(new, salt, ITERATIONS)), ITERATIONS)
@@ -64,10 +66,10 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
     }
 
     @Synchronized
-    fun login(password: String): Result {
+    fun login(password: String, from: String = ""): Result {
         if (stored == null) return Result.Refused("Set a password first")
-        if (tooMany()) return Result.Refused("Too many tries: wait a few minutes")
-        if (!matches(password)) { failures += clock(); return Result.Refused("Wrong password") }
+        if (tooMany(from)) return Result.Refused("Too many tries: wait a few minutes")
+        if (!matches(password)) { failed(from); return Result.Refused("Wrong password") }
         return Result.Ok(newSession())
     }
 
@@ -103,11 +105,19 @@ class AdminAuth(private val dir: File?, private val clock: () -> Long = System::
         return java.security.MessageDigest.isEqual(hash(password, unb64(s.salt), s.iterations), unb64(s.hash))
     }
 
-    private fun tooMany(): Boolean {
+    /**
+     * 10 wrong in 5 minutes from one address waits; so does everyone after 100 from anywhere
+     * (guessing from many devices). Per address, so one device can't lock the admin out.
+     */
+    private fun tooMany(from: String): Boolean {
         val now = clock()
-        failures.removeAll { now - it > 5 * 60_000 }
-        return failures.size >= 10
+        failures.values.forEach { l -> l.removeAll { now - it > 5 * 60_000 } }
+        failures.values.removeAll { it.isEmpty() }
+        allFailures.removeAll { now - it > 5 * 60_000 }
+        return (failures[from]?.size ?: 0) >= 10 || allFailures.size >= 100
     }
+
+    private fun failed(from: String) { failures.getOrPut(from) { ArrayList() } += clock(); allFailures += clock() }
 
     private fun newSession(): String {
         val t = ByteArray(24).also(random::nextBytes).joinToString("") { "%02x".format(it) }
