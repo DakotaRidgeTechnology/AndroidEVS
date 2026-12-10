@@ -7,6 +7,7 @@ import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.call
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
+import io.ktor.server.plugins.origin
 import io.ktor.server.response.respondText
 import io.ktor.http.HttpMethod
 
@@ -43,8 +44,14 @@ fun Application.sameOriginGuard() {
             (p.startsWith("/api/") || p.startsWith("/admin/api/") || p.startsWith("/guest/api/")))
         if (!changes) return@intercept
         val origin = call.request.headers[io.ktor.http.HttpHeaders.Origin] ?: return@intercept
-        if (!sameOrigin(origin, call.request.headers[io.ktor.http.HttpHeaders.Host])) {
-            call.respondText("Not allowed from another site", status = HttpStatusCode.Forbidden)
+        // HTTP/1.1 says where it's going in Host; HTTP/2 (browsers on the HTTPS guest page) in
+        // :authority, which Ktor keeps as the request's server host and port.
+        val here = call.request.headers[io.ktor.http.HttpHeaders.Host]
+            ?: call.request.headers[":authority"]
+            ?: call.request.origin.let { "${it.serverHost}:${it.serverPort}" }
+        if (!sameOrigin(origin, here)) {
+            call.respondText("""{"ok":false,"message":"Not allowed from another site: open the address shown on the screens"}""",
+                ContentType.Application.Json, HttpStatusCode.Forbidden)
             finish()
         }
     }
