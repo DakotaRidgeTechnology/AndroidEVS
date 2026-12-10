@@ -42,6 +42,9 @@ import java.io.File
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
 
+/** How long after the hub starts before display and scene times are checked: screens reconnect first. */
+internal const val SCHEDULE_START_DELAY_MS = 30_000L
+
 fun Application.hubModule(
     fleet: Fleet,
     mediaDir: File,
@@ -174,11 +177,19 @@ fun Application.hubModule(
     val scheduler = PowerScheduler()
     val sceneScheduler = SceneScheduler()
     launch {
+        // After a hub restart, give the screens time to reconnect before anything fires: the
+        // catch-up window still covers a time that passed meanwhile.
+        delay(SCHEDULE_START_DELAY_MS)
         while (true) {
             val now = LocalDateTime.now()
             for (ev in scheduler.due(fleet.schedules, now)) {
                 val n = fleet.setPower(ev.schedule.target, ev.on)
-                this@hubModule.environment.log.info("Schedule {}: displays {} ({} TVs)", ev.schedule.id, if (ev.on) "on" else "off", n ?: 0)
+                if (n == null) {
+                    // No screen there online yet (e.g. the hub just started): try again shortly.
+                    scheduler.missed(ev)
+                    continue
+                }
+                this@hubModule.environment.log.info("Schedule {}: displays {} ({} TVs)", ev.schedule.id, if (ev.on) "on" else "off", n)
             }
             // Scenes at their times (after the displays come on, at the same minute).
             for (s in sceneScheduler.due(programs.state.schedules, now)) {

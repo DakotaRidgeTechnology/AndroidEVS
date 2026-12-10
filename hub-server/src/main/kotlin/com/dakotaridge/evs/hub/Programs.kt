@@ -227,7 +227,8 @@ internal fun VideoLibrary.Video.toLibraryVideo() =
 
 /** When scene schedules fire: once a day each, at their time or within [catchUp] after it. */
 class SceneScheduler(private val catchUp: Duration = Duration.ofMinutes(10)) {
-    private val fired = HashSet<Pair<String, LocalDate>>()
+    /** Fired today: by id and time, so moving a time later today fires it again. */
+    private val fired = HashSet<Triple<String, LocalDate, java.time.LocalTime>>()
 
     fun due(schedules: List<SceneSchedule>, now: LocalDateTime): List<SceneSchedule> {
         val today = now.toLocalDate()
@@ -235,7 +236,7 @@ class SceneScheduler(private val catchUp: Duration = Duration.ofMinutes(10)) {
         return schedules.filter { s ->
             val at = PowerScheduler.parse(s.at) ?: return@filter false
             val start = today.atTime(at)
-            s.enabled && now.dayOfWeek.value in s.days && !now.isBefore(start) && now.isBefore(start.plus(catchUp)) && fired.add(s.id to today)
+            s.enabled && now.dayOfWeek.value in s.days && !now.isBefore(start) && now.isBefore(start.plus(catchUp)) && fired.add(Triple(s.id, today, at))
         }
             // Two at the same minute: the later in the list wins, so it goes last.
             .sortedBy { PowerScheduler.parse(it.at) }

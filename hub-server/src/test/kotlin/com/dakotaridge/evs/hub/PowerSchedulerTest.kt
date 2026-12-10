@@ -35,4 +35,24 @@ class PowerSchedulerTest {
         assertTrue(PowerScheduler().due(listOf(perimeter.copy(enabled = false)), at(7, 7, 30)).isEmpty())
         assertEquals(1, PowerScheduler().due(listOf(perimeter.copy(days = setOf(6))), at(12, 7, 30)).size)
     }
+
+    @Test
+    fun movingTheTimeLaterTodayFiresAgain() {
+        val s = PowerScheduler()
+        assertEquals(1, s.due(listOf(perimeter.copy(offAt = "17:00")), at(7, 17, 3)).size)
+        assertTrue(s.due(listOf(perimeter.copy(offAt = "17:00")), at(7, 17, 5)).isEmpty())
+        assertEquals(listOf(false), s.due(listOf(perimeter.copy(offAt = "17:05")), at(7, 17, 5)).map { it.on })
+    }
+
+    @Test
+    fun anEventThatReachedNoScreenIsTriedAgainInItsWindow() {
+        val s = PowerScheduler()
+        val ev = s.due(listOf(perimeter), at(7, 18, 30)).single()
+        s.missed(ev) // hub just started: no screens online yet
+        assertEquals(1, s.due(listOf(perimeter), at(7, 18, 31)).size)
+        assertTrue(s.due(listOf(perimeter), at(7, 18, 32)).isEmpty())
+        val late = PowerScheduler()
+        late.missed(late.due(listOf(perimeter), at(7, 18, 30)).single())
+        assertTrue(late.due(listOf(perimeter), at(7, 19, 5)).isEmpty(), "not after the catch-up window")
+    }
 }
