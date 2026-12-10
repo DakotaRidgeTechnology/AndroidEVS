@@ -103,9 +103,16 @@
     el("share").classList.toggle("hidden", which !== "share");
   }
 
-  function load() {
+  function load(justJoined) {
     api("GET", "screens").then(function (r) {
-      if (r.status === 401) { show("join"); el("code").focus(); return; }
+      if (r.status === 401) {
+        show("join"); el("code").focus();
+        // The code was right but the browser didn't keep the sign-in: it only does over https.
+        if (justJoined) say("joinMsg", location.protocol === "https:"
+          ? "The code was right, but this browser didn't keep the sign-in. Allow cookies for this page and try again."
+          : "Open this page with https:// (the address on the screens): sign-in only works over https.", "err");
+        return;
+      }
       show("share");
       draw(r.zones || []);
       screenButton(r.screenShare);
@@ -154,7 +161,7 @@
     var code = el("code").value.replace(/\D/g, "");
     if (code.length !== 4) { say("joinMsg", "The code has 4 digits", "err"); return; }
     api("POST", "join", JSON.stringify({ code: code }), { "Content-Type": "application/json" }).then(function (r) {
-      if (r.ok) { say("joinMsg", ""); load(); } else say("joinMsg", r.message, "err");
+      if (r.ok) { say("joinMsg", ""); load(true); } else say("joinMsg", r.message || "The hub refused that (" + r.status + "). Open the address shown on the screens.", "err");
     });
   };
   el("code").addEventListener("keydown", function (e) { if (e.key === "Enter") el("joinBtn").click(); });
