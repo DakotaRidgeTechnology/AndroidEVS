@@ -105,6 +105,8 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val hub: AdminHubView, val zones: List<AdminZoneView>, val tvs: List<AdminTvView>,
     val theme: Message.Theme, val standby: StandbyInfo?, val apps: Apps.Status,
     val tabletUpdates: TabletUpdatesView = TabletUpdatesView("22:00", "05:00"),
+    /** Display on/off times; the tablet and the admin page both keep one per zone ("zone-<id>"). */
+    val powerSchedules: List<com.dakotaridge.evs.protocol.PowerSchedule> = emptyList(),
 )
 
 private fun hhmm(minute: Int) = "%02d:%02d".format(minute / 60, minute % 60)
@@ -197,6 +199,7 @@ fun Route.adminRoutes(
             },
             theme = fleet.theme, standby = standby.current, apps = ctx.apps.status(),
             tabletUpdates = fleet.tabletUpdates.let { TabletUpdatesView(hhmm(it.fromMinute), hhmm(it.toMinute)) },
+            powerSchedules = fleet.schedules,
         )
         call.json(AdminState.serializer(), state)
     }
@@ -223,6 +226,15 @@ fun Route.adminRoutes(
         call.result(if (fleet.setPower(target, r.on) == null) "No online screens there" else null)
     }
     // Tablets update themselves from the hub in this window only; "now" updates them at once.
+    // Display power schedules: the whole list, as the tablet's Display schedule saves it.
+    put("/admin/api/power-schedules") {
+        if (!call.allowed()) return@put call.refuse()
+        val list = runCatching { ajson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(com.dakotaridge.evs.protocol.PowerSchedule.serializer()), call.receiveText()) }.getOrNull()
+            ?: return@put call.no("Bad request")
+        list.firstOrNull { it.enabled && it.days.isEmpty() }?.let { return@put call.no("Pick at least one day for each schedule that's on") }
+        list.firstOrNull { it.enabled && it.onAt == it.offAt }?.let { return@put call.no("On and off can't be the same time (${it.onAt})") }
+        call.result(fleet.handleControl(Message.SetSchedules(list.map { it.copy(days = it.days.filter { d -> d in 1..7 }.toSet()) })))
+    }
     put("/admin/api/tablet-updates") {
         if (!call.allowed()) return@put call.refuse()
         val r = call.body(TabletUpdatesReq.serializer()) ?: return@put call.no("Bad request")

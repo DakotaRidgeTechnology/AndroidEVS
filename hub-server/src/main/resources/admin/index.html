@@ -191,7 +191,7 @@
   <h2>Scene times</h2>
   <div class="card">
     <p class="dim" style="margin-top:0">Recall a scene by itself at a time of day, e.g. the walkthroughs at 8:00 on weekdays and
-    "After hours" at 18:00. Uses the hub's clock; displays turning on and off are set on the tablet (Schedule).</p>
+    "After hours" at 18:00. Uses the hub's clock; displays turning on and off are under Zones → Display schedule.</p>
     <table><thead><tr><th>Scene</th><th>At</th><th>Days</th><th>On</th><th></th></tr></thead><tbody id="schRows"></tbody></table>
     <div class="row" style="margin-top:.6rem"><button class="sec" id="schAdd">Add a time</button><button id="schSave">Save times</button></div>
     <div id="schMsg" class="msg"></div>
@@ -223,6 +223,14 @@
       <input id="newZone" placeholder="New zone name"><button class="sec" id="addZone">Add zone</button>
     </div>
     <p class="dim">Deleting a zone leaves its screens unassigned and removes its display schedule.</p>
+  </div>
+  <h2>Display schedule</h2>
+  <div class="card">
+    <p class="dim" style="margin-top:0">Turns each zone's TVs on and off by themselves (HDMI-CEC, as from the tablet).
+    Uses the hub's clock. The same schedule as the tablet's Schedule: a change here shows there, and the other way round.</p>
+    <table><thead><tr><th>On</th><th>Zone</th><th>Turn on</th><th>Turn off</th><th>Days</th></tr></thead><tbody id="psRows"></tbody></table>
+    <div class="row" style="margin-top:.6rem"><button id="psSave">Save schedule</button><button class="sec" id="psUndo">Undo changes</button></div>
+    <div id="psMsg" class="msg"></div>
   </div>
 </section>
 
@@ -476,7 +484,7 @@
       if (!editing) { drawTvs(); drawZones(); }
       drawUpdateNote();
       drawHdmi(); drawLibrary(); drawDecks(); drawVolWhere();
-      drawGuests(); drawLook(); drawApps(s.apps); drawTabletUpdates(); drawHub();
+      drawGuests(); drawLook(); drawApps(s.apps); drawTabletUpdates(); drawPowerSchedules(); drawHub();
     }).catch(function () {});
   }
 
@@ -1112,6 +1120,46 @@
   };
   $("appUpdateTvs").onclick = function () { $("provAll").click(); document.querySelector('nav button[data-tab=screens]').click(); };
   var tuTouched = false;
+  // ---- display schedule: one row per zone, id "zone-<zone id>" like the tablet ----
+  var PS = null, psTouched = false;
+  function drawPowerSchedules() {
+    if (psTouched) return;
+    var saved = S.powerSchedules || [];
+    PS = S.zones.map(function (z) {
+      var x = saved.filter(function (p) { return p.id === "zone-" + z.id; })[0];
+      x = x ? JSON.parse(JSON.stringify(x)) : { id: "zone-" + z.id, target: { type: "zone", zone: z.id }, onAt: "07:30", offAt: "18:00", days: [1, 2, 3, 4, 5], enabled: false };
+      x.zoneName = z.name; return x;
+    });
+    var body = $("psRows"); body.textContent = "";
+    if (!PS.length) body.appendChild(h("tr", {}, [h("td", { colspan: 5, class: "dim", text: "Add a zone first." })]));
+    var touch = function () { psTouched = true; };
+    PS.forEach(function (x) {
+      var on = h("input", { type: "checkbox" }); on.checked = x.enabled !== false;
+      var at = h("input", { type: "time", value: x.onAt, style: "width:auto;min-width:0" });
+      var off = h("input", { type: "time", value: x.offAt, style: "width:auto;min-width:0" });
+      var days = h("span", { class: "inline" }, DAYS.map(function (d, k) {
+        var c = h("input", { type: "checkbox" }); c.checked = (x.days || []).indexOf(k + 1) >= 0;
+        c.onchange = function () { touch(); var set = (x.days || []).filter(function (n) { return n !== k + 1; }); if (c.checked) set.push(k + 1); x.days = set.sort(); };
+        return h("label", { class: "inline", style: "gap:.15rem" }, [c, h("span", { class: "dim", text: d })]);
+      }));
+      var dim = function () { at.disabled = off.disabled = !on.checked; days.style.opacity = on.checked ? 1 : .45; };
+      on.onchange = function () { touch(); x.enabled = on.checked; dim(); };
+      at.oninput = function () { touch(); x.onAt = at.value; };
+      off.oninput = function () { touch(); x.offAt = off.value; };
+      dim();
+      body.appendChild(h("tr", {}, [h("td", {}, [on]), h("td", { text: x.zoneName }), h("td", {}, [at]), h("td", {}, [off]), h("td", {}, [days])]));
+    });
+  }
+  $("psSave").onclick = function () {
+    var ours = PS.map(function (x) { return { id: x.id, target: x.target, onAt: x.onAt, offAt: x.offAt, days: x.days, enabled: x.enabled }; });
+    var others = (S.powerSchedules || []).filter(function (p) { return !ours.some(function (o) { return o.id === p.id; }); });
+    api("PUT", "power-schedules", others.concat(ours)).then(function (r) {
+      if (r.ok === false) return msg("psMsg", r.message, "err");
+      psTouched = false; msg("psMsg", "Saved", "ok"); refresh();
+    });
+  };
+  $("psUndo").onclick = function () { psTouched = false; msg("psMsg", "", ""); drawPowerSchedules(); };
+
   function drawTabletUpdates() {
     if (tuTouched || !S.tabletUpdates) return;
     $("tuFrom").value = S.tabletUpdates.from; $("tuTo").value = S.tabletUpdates.to;
