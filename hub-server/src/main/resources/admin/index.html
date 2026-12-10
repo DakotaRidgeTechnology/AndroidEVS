@@ -228,6 +228,7 @@
   <div class="card">
     <p class="dim" style="margin-top:0">Turns each zone's TVs on and off by themselves (HDMI-CEC, as from the tablet).
     Uses the hub's clock. The same schedule as the tablet's Schedule: a change here shows there, and the other way round.</p>
+    <p id="psClock" class="dim"></p>
     <table><thead><tr><th>On</th><th>Zone</th><th>Turn on</th><th>Turn off</th><th>Days</th></tr></thead><tbody id="psRows"></tbody></table>
     <div class="row" style="margin-top:.6rem"><button id="psSave">Save schedule</button><button class="sec" id="psUndo">Undo changes</button></div>
     <div id="psMsg" class="msg"></div>
@@ -1123,6 +1124,12 @@
   // ---- display schedule: one row per zone, id "zone-<zone id>" like the tablet ----
   var PS = null, psTouched = false;
   function drawPowerSchedules() {
+    if (S.hub.clock) {
+      var utc = /^(UTC|GMT|Etc\/UTC|Etc\/GMT|Z)$/.test(S.hub.timeZone);
+      $("psClock").textContent = "Hub clock now: " + S.hub.clock + " (" + S.hub.timeZone + ")" +
+        (utc ? ". That's UTC, not your local time: set the hub's time zone (see the README, Display schedule)." : "");
+      $("psClock").className = utc ? "msg err" : "dim";
+    }
     if (psTouched) return;
     var saved = S.powerSchedules || [];
     PS = S.zones.map(function (z) {

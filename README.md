@@ -510,6 +510,10 @@ Screens → *Dolby Vision: Off on all online screens* (or *Back on*). Each box r
   *Display schedule…* for daily on/off times per zone.
 * Scripts: `curl -X POST "http://hub:8080/api/power?on=false&zone=perimeter"`
   (or `&tv=<id>`, or neither for all TVs).
+* Schedules go by the **hub's** clock and time zone, shown on the admin page (Zones →
+  Display schedule). A hub left on UTC turns the displays off hours early or late: set
+  its zone once with `sudo timedatectl set-timezone America/Chicago` (your zone; list them
+  with `timedatectl list-timezones`), then `sudo systemctl restart evs-hub`.
 * Check a box + TV pair: `tools/cec-test.sh <ip> --hub http://hub:8080` walks through
   sleep, wake, input switching and the hub path, asking you what the TV did.
 

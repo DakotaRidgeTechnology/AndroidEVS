@@ -100,6 +100,8 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class AdminHubView(
     val version: String, val publicHost: String?, val guestPage: Boolean, val certificate: String?,
     val code: String, val screenShare: Boolean, val airplay: Boolean, val provisioning: Boolean,
+    /** The hub's clock, which every schedule goes by: "Thu 17:05", and its time zone. */
+    val clock: String = "", val timeZone: String = "",
 )
 @Serializable data class AdminState(
     val hub: AdminHubView, val zones: List<AdminZoneView>, val tvs: List<AdminTvView>,
@@ -190,6 +192,8 @@ fun Route.adminRoutes(
                 version = ctx.hubVersion, publicHost = publicHost, guestPage = guestPageOn, certificate = ctx.certInfo,
                 code = guests.code, screenShare = relay?.available() == true, airplay = airplay?.available == true && relay != null,
                 provisioning = ctx.provisioner?.available == true,
+                clock = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.US)),
+                timeZone = java.time.ZoneId.systemDefault().id,
             ),
             zones = fleet.zones.map { z -> AdminZoneView(z.id, z.name, z.guestsAllowed, tvs.count { it.status.zone == z.id }) },
             tvs = tvs.map { t ->
