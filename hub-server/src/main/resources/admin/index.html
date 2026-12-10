@@ -113,6 +113,12 @@
       <button class="sec small" data-vol="unmute">Unmute</button>
       <span class="dim">(the TVs' own volume over HDMI-CEC, as with their remotes)</span>
     </div>
+    <div class="row" style="margin-top:.6rem">
+      <span class="dim">Dolby Vision</span>
+      <button class="sec small" id="dvOff">Off on all online screens (brighter)</button>
+      <button class="sec small" id="dvOn">Back on</button>
+      <span class="dim">(new screens get it off when set up; each screen restarts)</span>
+    </div>
     <p class="dim">Updating a screen installs the hub's copy of the TV player and re-applies its settings (kiosk mode,
     HDMI-CEC, de-bloat). The screen goes blank for a few seconds. To add a new screen, set it up once from a computer
     with <code>tools/provision-tv.sh</code> (see the README).</p>
@@ -955,6 +961,23 @@
     if (!ids.length) return toast("No screens online");
     if (confirm("Reboot " + ids.length + (ids.length === 1 ? " screen" : " screens") + "? They go dark for about a minute.")) reboot(ids);
   };
+  // Dolby Vision off makes the boxes send plain SDR: the TVs stay in a bright picture mode.
+  function dolby(on) {
+    var ids = S.tvs.filter(function (t) { return t.online; }).map(function (t) { return t.id; });
+    if (!ids.length) return toast("No screens online");
+    var what = on ? "Turn Dolby Vision back on for " : "Turn Dolby Vision off (brighter picture) for ";
+    if (!confirm(what + ids.length + (ids.length === 1 ? " screen" : " screens") + "? Each restarts and is dark for about a minute.")) return;
+    toast("Changing…");
+    api("POST", "dolby-vision", { ids: ids, on: on }).then(function (r) {
+      if (r.ok === false) return toast(r.message);
+      var bad = (r.results || []).filter(function (x) { return !x.ok; });
+      var good = (r.results || []).length - bad.length;
+      if (!bad.length) return toast("Done: restarting " + good + (good === 1 ? " screen" : " screens"));
+      alert((good ? good + " done and restarting.\n\n" : "") + bad.map(function (x) { return x.name + ": " + x.how; }).join("\n"));
+    });
+  }
+  $("dvOff").onclick = function () { dolby(false); };
+  $("dvOn").onclick = function () { dolby(true); };
   $("provAll").onclick = function () {
     var ids = S.tvs.filter(function (t) { return t.online; }).map(function (t) { return t.id; });
     if (!ids.length) return toast("No screens online");

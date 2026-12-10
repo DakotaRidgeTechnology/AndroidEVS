@@ -15,6 +15,8 @@
 #   --streaming            Keep Netflix, Prime Video, YouTube TV and the Play Store on, for
 #                          the tablet's "Open app" (tools/debloat/streaming.txt). Without it
 #                          they are turned off
+#   --dolby-vision         Leave Dolby Vision on. Without it the box sends plain SDR, so
+#                          the TV stays in a bright picture mode (applies after a restart)
 #
 # Before running: factory reset and set up the box (choose "Set up basic TV" if offered;
 # the onn boxes require a Google account instead: use one made for the screens), then
@@ -28,7 +30,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PKG=com.dakotaridge.evs.tv
 ADMIN="$PKG/.EvsDeviceAdmin"
 APK=""
-NAME="" ZONE="" HUB="" DRY=0 KEEP_WIFI=0 OWNER=1 STREAMING=0
+NAME="" ZONE="" HUB="" DRY=0 KEEP_WIFI=0 OWNER=1 STREAMING=0 DOLBY=0
 
 TARGET="${1:-}"; [ -n "$TARGET" ] || { sed -n '2,20p' "$0"; exit 2; }; shift
 while [ $# -gt 0 ]; do
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
     --keep-wifi) KEEP_WIFI=1; shift ;;
     --no-owner) OWNER=0; shift ;;
     --streaming) STREAMING=1; shift ;;
+    --dolby-vision) DOLBY=1; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -216,6 +219,24 @@ else
   cec volume_control_enabled 1                            # volume up/down sent on to the TV (Android 12+)
 fi
 
+say "Picture: Dolby Vision"
+# onn boxes send everything (even the standby screen) as Dolby Vision, which puts the TV
+# in its dim Dolby Vision mode. Forcing SDR out keeps the TV in a bright mode. Android
+# reads these at boot: the box restarts at the end if they changed. Same as the hub's
+# admin page (Rebooter.DV_OFF / DV_ON).
+DV_BEFORE="$(sh settings get global hdr_conversion_mode)"
+if [ "$DOLBY" = 1 ]; then
+  put global hdr_conversion_mode 2
+  [ "$(sh settings get global user_disabled_hdr_formats)" = null ] || { do_ a shell settings delete global user_disabled_hdr_formats >/dev/null; echo "   Dolby Vision ${VERB}allowed again"; }
+  do_ a shell settings delete global are_user_disabled_hdr_formats_allowed >/dev/null
+else
+  put global hdr_conversion_mode 3
+  put global hdr_force_conversion_type -1
+  put global user_disabled_hdr_formats 1
+  put global are_user_disabled_hdr_formats_allowed 0
+fi
+DV_RESTART=0; [ "$DRY" = 0 ] && [ "$(sh settings get global hdr_conversion_mode)" != "$DV_BEFORE" ] && DV_RESTART=1
+
 say "De-bloat"
 strip() { sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" | grep -v '^$'; }
 KEEP="$(strip "$HERE/debloat/keep.txt")"
@@ -294,6 +315,17 @@ fi
   done
 } > "$REPORT"
 echo; echo "Report: $REPORT"
+if [ "$DV_RESTART" = 1 ]; then
+  # Before the Play Store step below, which needs the box up.
+  echo "Restarting the box so the picture setting takes effect (about a minute)..."
+  a shell reboot >/dev/null 2>&1 || true
+  sleep 10
+  for _ in $(seq 1 30); do
+    [[ "$TARGET" == *:* ]] && "$ADB" connect "$TARGET" >/dev/null 2>&1
+    [ "$(sh getprop sys.boot_completed 2>/dev/null)" = 1 ] && { echo "   back up"; break; }
+    sleep 4
+  done
+fi
 if [ "$STREAMING" = 1 ] && [ "$DRY" = 0 ] && sh pm list packages -e | has package:com.android.vending \
    && ! sh pm list packages | has package:com.google.android.youtube.tvunplugged; then
   # Last, so nothing above brings the player back over it. The Play Store needs the box's

@@ -492,6 +492,20 @@ TV on and switched to the box's input. Turn on CEC in each **TV's** settings (Sa
 *Anynet+*, LG *SimpLink*, Sony *Bravia Sync*, Vizio *CEC*, TCL/Hisense/Roku TV
 *HDMI-CEC* or *T-Link*). Provisioning sets up the box side.
 
+* **TV turns off but not on:** the box is waking and asking the TV to turn on, and the TV
+  is ignoring it. On Roku TVs (Hisense, TCL…): take the TV out of **Store mode** (Settings
+  → System → Advanced → Store mode → Home), then turn on **1-touch play** under Settings →
+  System → Control other devices (CEC), and **Fast TV start** under Settings → System →
+  Power.
+
+### Picture: Dolby Vision off
+
+onn boxes send everything to the TV as Dolby Vision, even the standby screen, so the TV
+sits in its dim Dolby Vision picture mode. Provisioning turns this off: the box sends
+plain SDR and the TV stays in a bright mode (pick Standard or Vivid on the TV). Keep it
+with `provision-tv.sh --dolby-vision`. For boxes already set up, use the admin page →
+Screens → *Dolby Vision: Off on all online screens* (or *Back on*). Each box restarts.
+
 * Tablet: *Displays on / off* per zone, *Turn display on/off* on a TV's menu, and
   *Display schedule…* for daily on/off times per zone.
 * Scripts: `curl -X POST "http://hub:8080/api/power?on=false&zone=perimeter"`

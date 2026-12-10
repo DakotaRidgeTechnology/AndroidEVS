@@ -53,6 +53,7 @@ private val ajson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable private data class ZonesReq(val zones: List<ZoneInfo>)
 @Serializable private data class PowerReq(val zone: String? = null, val tv: String? = null, val on: Boolean)
 @Serializable private data class ProvisionReq(val ids: List<String>)
+@Serializable private data class DolbyReq(val ids: List<String>, val on: Boolean)
 @Serializable data class GuestNameReq(val name: String)
 @Serializable private data class TabletUpdatesReq(val from: String = "", val to: String = "")
 @Serializable data class TabletUpdatesView(val from: String, val to: String)
@@ -536,6 +537,21 @@ fun Route.adminRoutes(
                     if (error == null) RebootResult(name, true, "Restarting (over adb)") else RebootResult(name, false, error)
                 }
             }
+        }
+        if (results.isEmpty()) return@post call.no("No such screens")
+        call.json(RebootReply.serializer(), RebootReply(results))
+    }
+    // Dolby Vision off (brighter picture) or back on, over adb; each box restarts.
+    post("/admin/api/dolby-vision") {
+        if (!call.allowed()) return@post call.refuse()
+        val r = call.body(DolbyReq.serializer()) ?: return@post call.no("Bad request")
+        val rebooter = ctx.rebooter ?: return@post call.no("adb isn't set up on this hub (run install-hub.sh again)")
+        val tvs = fleet.adminTvs().associateBy { it.status.tvId }
+        val results = r.ids.distinct().mapNotNull { id ->
+            val t = tvs[id] ?: return@mapNotNull null
+            val address = t.address ?: return@mapNotNull RebootResult(t.status.name, false, "Its address isn't known: it hasn't connected since the hub started")
+            val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { rebooter.dolbyVision(address, r.on) }
+            if (error == null) RebootResult(t.status.name, true, "Restarting") else RebootResult(t.status.name, false, error)
         }
         if (results.isEmpty()) return@post call.no("No such screens")
         call.json(RebootReply.serializer(), RebootReply(results))

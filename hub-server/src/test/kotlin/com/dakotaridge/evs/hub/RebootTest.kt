@@ -28,6 +28,8 @@ class RebootTest {
     private class FakeRebooter : Rebooter() {
         val asked = mutableListOf<String>()
         override fun reboot(address: String): String? { asked += address; return null }
+        val dolby = mutableListOf<Pair<String, Boolean>>()
+        override fun dolbyVision(address: String, on: Boolean): String? { dolby += address to on; return null }
     }
 
     @Test
@@ -73,6 +75,41 @@ class RebootTest {
         }
         // ...and only the other box went over adb.
         assertEquals(1, rebooter.asked.size)
+    }
+
+    @Test
+    fun dolbyVisionGoesToEachBoxOverAdb() = testApplication {
+        val dir = Files.createTempDirectory("dolby").toFile()
+        val rebooter = FakeRebooter()
+        val admin = AdminContext(
+            auth = AdminAuth(File(dir, "data")),
+            apps = Apps(File(dir, "apps"), File(dir, "data/github-token")),
+            provisioner = null,
+            settingsFile = File(dir, "data/settings.json"),
+            rebooter = rebooter,
+        )
+        val fleet = Fleet()
+        application { hubModule(fleet, dir, StandbyStore(File(dir, "data")), admin = admin) }
+        val setup = client.post("/admin/api/setup") { setBody("""{"code":"${admin.auth.setupCode()}","password":"correct horse"}""") }
+        val cookie = "$ADMIN_COOKIE=" + setup.setCookie().single { it.name == ADMIN_COOKIE }.value
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/admin/api/dolby-vision") { setBody("""{"ids":["a"],"on":false}""") }.status)
+        createClient { install(WebSockets) }.webSocket("/ws") {
+            send(Frame.Text(Message.TvConnect(TvHello("a", "sim", "1")).encode()))
+            while (fleet.snapshot().none { it.online }) kotlinx.coroutines.delay(20)
+            val r = client.post("/admin/api/dolby-vision") { header(HttpHeaders.Cookie, cookie); setBody("""{"ids":["a","nope"],"on":false}""") }
+            assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+            assertTrue("\"ok\":true" in r.bodyAsText(), r.bodyAsText())
+        }
+        assertEquals(1, rebooter.dolby.size)
+        assertEquals(false, rebooter.dolby.single().second)
+    }
+
+    @Test
+    fun theDolbyCommandsUndoEachOther() {
+        val keys = { l: List<String> -> l.map { it.split(" ")[3] }.toSet() }
+        assertEquals(keys(Rebooter.DV_OFF), keys(Rebooter.DV_ON))
+        assertTrue("settings put global hdr_conversion_mode 3" in Rebooter.DV_OFF)
+        assertTrue("settings put global hdr_conversion_mode 2" in Rebooter.DV_ON)
     }
 
     @Test
