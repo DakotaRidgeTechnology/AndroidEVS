@@ -510,6 +510,9 @@ Screens → *Dolby Vision: Off on all online screens* (or *Back on*). Each box r
   *Display schedule…* for daily on/off times per zone.
 * Scripts: `curl -X POST "http://hub:8080/api/power?on=false&zone=perimeter"`
   (or `&tv=<id>`, or neither for all TVs).
+* A box that was offline (or the hub was restarting) when its zone's schedule turned the
+  displays on or off is put in that state when it comes back. One that missed nothing is
+  left alone, so a display turned on by hand after hours stays on through a network blip.
 * Schedules go by the **hub's** clock and time zone, shown on the admin page (Zones →
   Display schedule). A hub left on UTC turns the displays off hours early or late: set
   its zone once with `sudo timedatectl set-timezone America/Chicago` (your zone; list them

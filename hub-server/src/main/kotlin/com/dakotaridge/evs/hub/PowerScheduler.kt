@@ -43,5 +43,28 @@ class PowerScheduler(private val catchUp: Duration = Duration.ofMinutes(30)) {
 
     companion object {
         fun parse(hhmm: String): LocalTime? = runCatching { LocalTime.parse(hhmm.trim()) }.getOrNull()
+
+        /**
+         * The latest on/off among [schedules] at or before [now] (looking back a week), and
+         * whether it was on. Null when none of them has run in that time.
+         */
+        fun lastTransition(schedules: List<PowerSchedule>, now: LocalDateTime): Pair<LocalDateTime, Boolean>? {
+            var best: Pair<LocalDateTime, Boolean>? = null
+            for (back in 0L..7L) {
+                val day = now.toLocalDate().minusDays(back)
+                for (s in schedules) {
+                    if (!s.enabled || day.dayOfWeek.value !in s.days) continue
+                    for ((on, text) in listOf(true to s.onAt, false to s.offAt)) {
+                        val at = day.atTime(parse(text) ?: continue)
+                        if (at.isAfter(now)) continue
+                        // Same minute in two schedules: off wins, so a screen isn't left on by mistake.
+                        val b = best
+                        if (b == null || at.isAfter(b.first) || (at == b.first && !on)) best = at to on
+                    }
+                }
+                if (best != null) return best
+            }
+            return null
+        }
     }
 }

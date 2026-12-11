@@ -64,6 +64,8 @@ class Fleet(
     private val clock: () -> Long = MonotonicClock::now,
     /** How far ahead a synced start is scheduled, so every TV can buffer first. */
     private val syncLeadMs: Long = 2_000,
+    /** Local time, for display schedules (the hub's time zone). */
+    private val localTime: () -> java.time.LocalDateTime = java.time.LocalDateTime::now,
 ) {
     private class TvEntry(var status: TvStatus, var peer: Peer?, var lastSeen: Long) {
         /** What this TV was last told about its name and zone. */
@@ -216,6 +218,30 @@ class Fleet(
 
     private val startedWallMs = System.currentTimeMillis()
     private val startedAt = clock()
+    private val startedLocal = localTime()
+    /** When each screen dropped off (local time), to catch up on schedules it missed meanwhile. */
+    private val offlineSince = HashMap<String, java.time.LocalDateTime>()
+
+    /** The schedules that cover [tvId] (in [zone]). */
+    private fun schedulesFor(tvId: String, zone: String?) = schedules.filter {
+        when (val t = it.target) {
+            is Target.InZone -> t.zone == zone
+            is Target.Tv -> t.tvId == tvId
+            is Target.Tvs -> tvId in t.tvIds
+            Target.All -> true
+        }
+    }
+
+    /**
+     * A screen coming back after a display schedule ran without it (offline, or the hub
+     * not yet running) is put in the state that schedule left its zone in: on or off.
+     * Only then: a display turned on by hand after hours stays on through a reconnect.
+     */
+    private fun catchUpSchedule(tvId: String, zone: String?, peer: Peer) {
+        val since = offlineSince.remove(tvId) ?: startedLocal
+        val (at, on) = PowerScheduler.lastTransition(schedulesFor(tvId, zone), localTime()) ?: return
+        if (at.isAfter(since)) peer.send(Message.Power(on))
+    }
 
     /**
      * Each screen for the health watch: its status and when it was last heard from (wall
@@ -286,6 +312,7 @@ class Fleet(
         // Screens start at the default: only a different setting needs saying.
         if (liveSyncMs != Message.LiveSync.DEFAULT_MS) peer.send(Message.LiveSync(liveSyncMs))
         welcomeShown[hello.deviceId]?.let { peer.send(it) }
+        catchUpSchedule(hello.deviceId, status.zone, peer)
         broadcastFleet()
     }
 
@@ -295,6 +322,7 @@ class Fleet(
         if (entry.peer !== peer) return // a newer connection already replaced this one
         entry.peer = null
         entry.status = entry.status.copy(online = false)
+        offlineSince.putIfAbsent(tvId, localTime())
         broadcastFleet()
     }
 
@@ -304,6 +332,8 @@ class Fleet(
         entry.lastSeen = now()
         val before = entry.status
         entry.status = before.copy(playback = playback, online = entry.peer != null)
+        // Back after going quiet on the same connection: catch up as on a reconnect.
+        if (!before.online && entry.peer != null && tvId in offlineSince) catchUpSchedule(tvId, before.zone, entry.peer!!)
         // Live video other than an HDMI input (AirPlay, a shared screen): the box sends no
         // picture then and the hub has none of its own, so drop the old one rather than show it.
         val live = (playback.source as? MediaSource.LiveStream)?.path
@@ -351,6 +381,7 @@ class Fleet(
         for (e in tvs.values) {
             if (e.status.online && now() - e.lastSeen > maxSilenceMs) {
                 e.status = e.status.copy(online = false); changed = true
+                offlineSince.putIfAbsent(e.status.tvId, localTime())
             }
         }
         if (changed) broadcastFleet()
